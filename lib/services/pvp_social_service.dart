@@ -19,6 +19,9 @@ class PvpSocialService {
   final FirebaseAuth _dangNhap;
   final FirebaseFirestore _duLieuRealtime;
 
+  String _duongDanPhong(String maPhong, [String duoi = '']) =>
+      '/pvp/rooms/${Uri.encodeComponent(maPhong)}$duoi';
+
   String get currentUserId {
     final maNguoiDung = _dangNhap.currentUser?.uid;
     if (maNguoiDung == null) {
@@ -110,17 +113,17 @@ class PvpSocialService {
 
   Future<void> acceptInvitation(String maPhong) async {
     await _ganToken();
-    await _api.post('/pvp/rooms/${Uri.encodeComponent(maPhong)}/accept', {});
+    await _api.post(_duongDanPhong(maPhong, '/accept'), {});
   }
 
   Future<void> declineInvitation(String maPhong) async {
     await _ganToken();
-    await _api.post('/pvp/rooms/${Uri.encodeComponent(maPhong)}/decline', {});
+    await _api.post(_duongDanPhong(maPhong, '/decline'), {});
   }
 
   Future<void> cancelInvitation(String maPhong) async {
     await _ganToken();
-    await _api.post('/pvp/rooms/${Uri.encodeComponent(maPhong)}/cancel', {});
+    await _api.post(_duongDanPhong(maPhong, '/cancel'), {});
   }
 
   Future<void> syncInvitations() async {
@@ -130,7 +133,13 @@ class PvpSocialService {
 
   Future<PvpRoom> loadRoom(String maPhong) async {
     await _ganToken();
-    final ketQua = await _api.get('/pvp/rooms/${Uri.encodeComponent(maPhong)}');
+    final ketQua = await _api.get(_duongDanPhong(maPhong));
+    return PvpRoom.fromJson(ketQua as Map<String, dynamic>);
+  }
+
+  Future<PvpRoom> forfeitMatch(String maPhong) async {
+    await _ganToken();
+    final ketQua = await _api.post(_duongDanPhong(maPhong, '/forfeit'), {});
     return PvpRoom.fromJson(ketQua as Map<String, dynamic>);
   }
 
@@ -167,10 +176,10 @@ class PvpSocialService {
     required int chiSoDaChon,
   }) async {
     await _ganToken();
-    final ketQua = await _api.post(
-      '/pvp/rooms/${Uri.encodeComponent(maPhong)}/answer',
-      {'questionIndex': chiSoCau, 'selectedIndex': chiSoDaChon},
-    );
+    final ketQua = await _api.post(_duongDanPhong(maPhong, '/answer'), {
+      'questionIndex': chiSoCau,
+      'selectedIndex': chiSoDaChon,
+    });
     return PvpRoom.fromJson(ketQua as Map<String, dynamic>);
   }
 }

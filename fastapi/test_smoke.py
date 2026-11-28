@@ -1,7 +1,7 @@
 """Smoke test khong can Firebase: override auth bang user gia.
 Chay:  python -m pytest test_smoke.py -q   (hoac: python test_smoke.py)"""
 import base64, json, os, sys, tempfile
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 os.environ["DATABASE_URL"] = "sqlite:///./test_quiz.db"
 if os.path.exists("test_quiz.db"):
@@ -27,6 +27,10 @@ c = TestClient(app, raise_server_exceptions=False)
 published_rooms = {}
 published_invitations = set()
 published_queue_states = {}
+
+
+def _now_utc_naive():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def publish_room(room_id, payload, invitation=None):
@@ -137,6 +141,11 @@ assert r.status_code == 200 and c.get("/me").json()["data"]["displayName"] == "A
 ADMIN_UID = "tTUzRgv5gseRFwPWHJycH2gB4mP2"
 r = c.get("/friends/search", params={"q": "AD001A"})
 assert r.status_code == 200 and r.json()["data"][0]["uid"] == ADMIN_UID, r.text
+friend_profile = c.get(f"/friends/profile/{ADMIN_UID}")
+assert (
+    friend_profile.status_code == 200
+    and friend_profile.json()["data"]["uid"] == ADMIN_UID
+), friend_profile.text
 r = c.post(f"/friends/{ADMIN_UID}")
 assert r.status_code == 200 and r.json()["data"]["status"] == "pending", r.text
 friendship_id = r.json()["data"]["id"]
@@ -162,6 +171,41 @@ assert [item["id"] for item in r.json()["data"]] == [friendship_id], r.text
 
 # Random matchmaking and friend challenges use persisted PostgreSQL room state.
 from app.models import MatchHistory, MatchQueue, Room
+timezone_room = Room(
+    status="playing",
+    host_id=UID,
+    guest_id="timezone-test-opponent",
+    question_ids=[
+        {"id": "question-1", "answers": {}},
+        {"id": "question-2", "answers": {}},
+    ],
+    current_question_index=0,
+    question_start_time=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    host_score=0,
+    guest_score=0,
+)
+timezone_history = MatchHistory(details=[{}, {}])
+pvp._advance_if_due(
+    timezone_room,
+    timezone_history,
+    datetime(2026, 1, 1, 0, 0, pvp.QUESTION_SECONDS + 1),
+)
+assert timezone_room.current_question_index == 0
+assert timezone_room.question_ids[0]["revealStartedAt"]
+pvp._advance_if_due(
+    timezone_room,
+    timezone_history,
+    datetime(
+        2026,
+        1,
+        1,
+        0,
+        0,
+        pvp.QUESTION_SECONDS + pvp.ANSWER_REVEAL_SECONDS + 1,
+    ),
+)
+assert timezone_room.current_question_index == 1
+
 r = c.post("/pvp/queue")
 assert r.status_code == 200 and r.json()["data"]["status"] == "waiting", r.text
 app.dependency_overrides[get_current_user] = lambda: CurrentUser(
@@ -201,6 +245,9 @@ def finish_match(room_id, start_index=0):
             data = response.json()["data"]
             if player_uid == UID and question_index == 0:
                 assert data["myAnswered"] is True and data["questionIndex"] == 0, data
+                assert data["mySelectedIndex"] == correct_index, data
+                assert data["answerRevealed"] is False, data
+                assert "correctIndex" not in data, data
                 duplicate = c.post(
                     f"/pvp/rooms/{room_id}/answer",
                     json={
@@ -210,7 +257,34 @@ def finish_match(room_id, start_index=0):
                 )
                 assert duplicate.status_code == 409, duplicate.text
             if player_uid == ADMIN_UID and question_index < 9:
-                assert data["questionIndex"] == question_index + 1, data
+                assert data["questionIndex"] == question_index, data
+                assert data["answerRevealed"] is True, data
+                assert data["correctIndex"] == correct_index, data
+        db = SessionLocal()
+        room = db.query(Room).filter(Room.id == room_id).first()
+        questions = list(room.question_ids)
+        question = dict(questions[question_index])
+        question["revealStartedAt"] = (
+            _now_utc_naive() - timedelta(seconds=pvp.ANSWER_REVEAL_SECONDS + 1)
+        ).isoformat()
+        questions[question_index] = question
+        room.question_ids = questions
+        db.commit()
+        db.close()
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            uid=UID, role="user"
+        )
+        advanced = c.get(f"/pvp/rooms/{room_id}")
+        if question_index < 9:
+            assert (
+                advanced.status_code == 200
+                and advanced.json()["data"]["questionIndex"] == question_index + 1
+            ), advanced.text
+        else:
+            assert (
+                advanced.status_code == 200
+                and advanced.json()["data"]["status"] == "finished"
+            ), advanced.text
     app.dependency_overrides[get_current_user] = lambda: CurrentUser(
         uid=UID, role="user"
     )
@@ -269,13 +343,53 @@ assert accepted.status_code == 200 and accepted.json()["data"]["status"] == "pla
 assert friend_room_id not in published_invitations
 db = SessionLocal()
 friend_room = db.query(Room).filter(Room.id == friend_room_id).first()
-friend_room.question_start_time = datetime.utcnow() - timedelta(seconds=16)
+friend_room.question_start_time = _now_utc_naive() - timedelta(seconds=16)
+db.commit()
+db.close()
+timed_out = c.get(f"/pvp/rooms/{friend_room_id}")
+assert timed_out.status_code == 200
+assert timed_out.json()["data"]["questionIndex"] == 0, timed_out.text
+assert timed_out.json()["data"]["answerRevealed"] is True, timed_out.text
+db = SessionLocal()
+friend_room = db.query(Room).filter(Room.id == friend_room_id).first()
+questions = list(friend_room.question_ids)
+question = dict(questions[0])
+question["revealStartedAt"] = (
+    _now_utc_naive() - timedelta(seconds=pvp.ANSWER_REVEAL_SECONDS + 1)
+).isoformat()
+questions[0] = question
+friend_room.question_ids = questions
 db.commit()
 db.close()
 timed_out = c.get(f"/pvp/rooms/{friend_room_id}")
 assert timed_out.status_code == 200
 assert timed_out.json()["data"]["questionIndex"] == 1, timed_out.text
 finish_match(friend_room_id, start_index=1)
+
+# Leaving an active match forfeits and publishes the opponent as the winner.
+forfeit_invite = c.post(f"/pvp/invite/{ADMIN_UID}")
+assert forfeit_invite.status_code == 200, forfeit_invite.text
+forfeit_room_id = forfeit_invite.json()["data"]["roomId"]
+app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+    uid=ADMIN_UID, role="admin"
+)
+accepted_forfeit = c.post(f"/pvp/rooms/{forfeit_room_id}/accept")
+assert accepted_forfeit.status_code == 200, accepted_forfeit.text
+app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+    uid=UID, role="user"
+)
+forfeited = c.post(f"/pvp/rooms/{forfeit_room_id}/forfeit")
+assert forfeited.status_code == 200, forfeited.text
+assert forfeited.json()["data"]["status"] == "finished", forfeited.text
+assert forfeited.json()["data"]["winnerId"] == ADMIN_UID, forfeited.text
+assert published_rooms[forfeit_room_id]["status"] == "finished"
+assert published_rooms[forfeit_room_id]["winnerId"] == ADMIN_UID
+db = SessionLocal()
+forfeit_history = db.query(MatchHistory).filter(
+    MatchHistory.room_id == forfeit_room_id
+).first()
+assert forfeit_history.winner_id == ADMIN_UID
+db.close()
 
 # The inviter can cancel a waiting challenge, but the recipient cannot.
 cancel_invite = c.post(f"/pvp/invite/{ADMIN_UID}")
@@ -303,7 +417,7 @@ assert stale_invite.status_code == 200, stale_invite.text
 stale_invite_id = stale_invite.json()["data"]["roomId"]
 db = SessionLocal()
 stale_room = db.query(Room).filter(Room.id == stale_invite_id).first()
-stale_room.created_at = datetime.utcnow() - timedelta(minutes=1, seconds=59)
+stale_room.created_at = _now_utc_naive() - timedelta(minutes=1, seconds=59)
 db.commit()
 db.close()
 app.dependency_overrides[get_current_user] = lambda: CurrentUser(
@@ -313,7 +427,7 @@ incoming = c.get("/pvp/invitations")
 assert any(row["roomId"] == stale_invite_id for row in incoming.json()["data"])
 db = SessionLocal()
 stale_room = db.query(Room).filter(Room.id == stale_invite_id).first()
-stale_room.created_at = datetime.utcnow() - timedelta(minutes=2, seconds=1)
+stale_room.created_at = _now_utc_naive() - timedelta(minutes=2, seconds=1)
 db.commit()
 db.close()
 pvp.cleanup_expired_rooms()
@@ -337,7 +451,9 @@ assert matched.status_code == 200 and matched.json()["data"]["status"] == "match
 stale_match_id = matched.json()["data"]["roomId"]
 db = SessionLocal()
 stale_match = db.query(Room).filter(Room.id == stale_match_id).first()
-stale_match.question_start_time = datetime.utcnow() - timedelta(minutes=2, seconds=1)
+stale_match.question_start_time = _now_utc_naive() - timedelta(
+    minutes=2, seconds=1
+)
 db.commit()
 db.close()
 app.dependency_overrides[get_current_user] = lambda: CurrentUser(uid=UID, role="user")

@@ -23,13 +23,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
   String? _loi;
   String? _idDangTrangBi;
 
-  static const _cacLoaiVatPham = {
-    'all': 'Tất cả',
-    'help': 'Trợ giúp',
-    'frame': 'Khung',
-    'title': 'Danh hiệu',
-  };
-
   @override
   void initState() {
     super.initState();
@@ -52,29 +45,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
         throw const FormatException('Dữ liệu túi đồ không đúng định dạng.');
       }
 
-      final vatPhamTheoId = <String, StoreItem>{};
-      for (final duLieuVatPham in danhSachVatPham) {
-        if (duLieuVatPham is Map<String, dynamic>) {
-          final vatPham = StoreItem.fromJson(duLieuVatPham);
-          vatPhamTheoId[vatPham.id] = vatPham;
-        }
-      }
-
-      final vatPhamSoHuu = <_VatPhamSoHuu>[];
-      for (final duLieuSoHuu in danhSachSoHuu) {
-        if (duLieuSoHuu is! Map<String, dynamic>) continue;
-        final idVatPham = duLieuSoHuu['itemId']?.toString();
-        final vatPham = idVatPham == null ? null : vatPhamTheoId[idVatPham];
-        if (vatPham == null) continue;
-
-        vatPhamSoHuu.add(
-          _VatPhamSoHuu(
-            vatPham: vatPham,
-            soLuong: (duLieuSoHuu['quantity'] as num?)?.toInt() ?? 0,
-            dangTrangBi: duLieuSoHuu['equipped'] == true,
-          ),
-        );
-      }
+      final vatPhamSoHuu = _taoDanhSachVatPham(danhSachVatPham, danhSachSoHuu);
 
       if (!mounted) return;
       setState(() {
@@ -87,6 +58,31 @@ class _InventoryScreenState extends State<InventoryScreen> {
     } finally {
       if (mounted) setState(() => _dangTai = false);
     }
+  }
+
+  List<_VatPhamSoHuu> _taoDanhSachVatPham(
+    List danhSachVatPham,
+    List danhSachSoHuu,
+  ) {
+    final vatPhamTheoId = {
+      for (final duLieu in danhSachVatPham)
+        if (duLieu is Map<String, dynamic>)
+          (duLieu['id']?.toString() ?? ''): StoreItem.fromJson(duLieu),
+    };
+
+    return danhSachSoHuu
+        .whereType<Map<String, dynamic>>()
+        .map((duLieu) {
+          final vatPham = vatPhamTheoId[duLieu['itemId']?.toString()];
+          if (vatPham == null) return null;
+          return _VatPhamSoHuu(
+            vatPham: vatPham,
+            soLuong: (duLieu['quantity'] as num?)?.toInt() ?? 0,
+            dangTrangBi: duLieu['equipped'] == true,
+          );
+        })
+        .whereType<_VatPhamSoHuu>()
+        .toList();
   }
 
   Future<void> _doiTrangThaiTrangBi(_VatPhamSoHuu vatPham) async {
@@ -132,7 +128,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   @override
   Widget build(BuildContext context) {
     final vatPhamHienThi = _vatPham
-        .where((vatPham) => _dungLoai(vatPham, _loaiDangChon))
+        .where((vatPham) => vatPham.vatPham.matchesCategory(_loaiDangChon))
         .toList();
 
     return Scaffold(
@@ -150,7 +146,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
-                children: _cacLoaiVatPham.entries.map((loai) {
+                children: StoreItem.categoryLabels.entries.map((loai) {
                   final soLuong = _demVatPham(loai.key);
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
@@ -184,13 +180,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   int _demVatPham(String loai) {
-    return _vatPham.where((vatPham) => _dungLoai(vatPham, loai)).length;
-  }
-
-  bool _dungLoai(_VatPhamSoHuu vatPham, String loai) {
-    return loai == 'all' ||
-        vatPham.vatPham.type == loai ||
-        (loai == 'help' && vatPham.vatPham.type == 'lifeline');
+    return _vatPham
+        .where((vatPham) => vatPham.vatPham.matchesCategory(loai))
+        .length;
   }
 
   Widget _theTongQuan() {
@@ -350,7 +342,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   Widget _trangThaiTrong() {
     final laTuiDoTrong = _vatPham.isEmpty;
-    final tenLoai = _cacLoaiVatPham[_loaiDangChon]?.toLowerCase() ?? 'vật phẩm';
+    final tenLoai =
+        StoreItem.categoryLabels[_loaiDangChon]?.toLowerCase() ?? 'vật phẩm';
 
     return Container(
       padding: const EdgeInsets.all(16),

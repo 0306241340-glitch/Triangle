@@ -253,7 +253,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         context,
                         MaterialPageRoute(
                           builder: (_) => const AdminStatsScreen(),
-                        )
+                        ),
                       );
                     },
                   ),
@@ -312,7 +312,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         borderColor = const Color(0xFFF59E0B);
         shadows = [
           BoxShadow(
-            color: const Color(0xFFF59E0B).withOpacity(0.45),
+            color: const Color(0xFFF59E0B).withValues(alpha: 0.45),
             blurRadius: 12,
             spreadRadius: 2,
           ),
@@ -322,7 +322,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         borderColor = const Color(0xFF06B6D4);
         shadows = [
           BoxShadow(
-            color: const Color(0xFF06B6D4).withOpacity(0.45),
+            color: const Color(0xFF06B6D4).withValues(alpha: 0.45),
             blurRadius: 12,
             spreadRadius: 2,
           ),
@@ -331,7 +331,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         borderColor = const Color(0xFF7C3AED);
         shadows = [
           BoxShadow(
-            color: const Color(0xFF7C3AED).withOpacity(0.35),
+            color: const Color(0xFF7C3AED).withValues(alpha: 0.35),
             blurRadius: 10,
             spreadRadius: 1,
           ),

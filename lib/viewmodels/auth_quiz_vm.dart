@@ -109,7 +109,8 @@ class QuizPlayViewModel extends ChangeNotifier {
   bool usedExtraTime = false; // Thêm thời gian: dùng 1 lần / bài
   Set<int> changedQuestions = {}; // Đổi câu hỏi: mỗi câu chỉ đổi 1 lần
   String? activeHelp; // Loại trợ giúp đang chờ máy chủ xử lý
-  Map<String, int> correctIndices = {}; // questionId -> chỉ số đáp án đúng (sau khi nộp)
+  Map<String, int> correctIndices =
+      {}; // questionId -> chỉ số đáp án đúng (sau khi nộp)
 
   bool get isUsingHelp => activeHelp != null;
   bool get isSubmitting => _submitting;
@@ -166,7 +167,7 @@ class QuizPlayViewModel extends ChangeNotifier {
       if (duration != null && duration > 0) remainingSec = duration;
       final response = await _api.post('/quiz/start', {
         'quizSetId': quizSetId,
-        if (topicId != null) 'topicId': topicId,
+        'topicId': ?topicId,
       });
       final data = response as Map<String, dynamic>;
       attemptId = data['attemptId'] as String?;
@@ -226,8 +227,9 @@ class QuizPlayViewModel extends ChangeNotifier {
     if (isUsingHelp) return null;
     final q = currentQuestion;
     if (q == null) return 'Không có câu hỏi';
-    if (hiddenOptions.containsKey(currentIndex))
+    if (hiddenOptions.containsKey(currentIndex)) {
       return 'Câu này đã dùng 50/50 rồi';
+    }
     if (userCoins < 30) return 'Không đủ xu (cần 30, còn $userCoins xu)';
     activeHelp = 'fifty_fifty';
     notifyListeners();
@@ -271,7 +273,8 @@ class QuizPlayViewModel extends ChangeNotifier {
 
     try {
       final data = await _useServerHelp('extra_time');
-      final serverAdded = (data['addedSeconds'] as num?)?.toInt() ?? optimisticAdded;
+      final serverAdded =
+          (data['addedSeconds'] as num?)?.toInt() ?? optimisticAdded;
       if (serverAdded != optimisticAdded) {
         remainingSec += (serverAdded - optimisticAdded);
       }

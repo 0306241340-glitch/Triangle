@@ -417,7 +417,7 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                 margin: const EdgeInsets.only(right: 6, top: 8, bottom: 8),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.accent.withOpacity(0.2),
+                  color: AppColors.accent.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Row(
@@ -444,8 +444,8 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                 ),
                 decoration: BoxDecoration(
                   color: isUrgent
-                      ? AppColors.error.withOpacity(0.2)
-                      : Colors.white.withOpacity(0.15),
+                      ? AppColors.error.withValues(alpha: 0.2)
+                      : Colors.white.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: isUrgent ? AppColors.error : Colors.white30,
@@ -516,7 +516,7 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                           ),
                           decoration: BoxDecoration(
                             color: AppColors.levelColor(q.level)
-                                .withOpacity(0.12),
+                                .withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -591,7 +591,9 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                               child: OutlinedButton(
                                 style: OutlinedButton.styleFrom(
                                   backgroundColor: isChosen
-                                      ? AppColors.primary.withOpacity(0.08)
+                                      ? AppColors.primary.withValues(
+                                          alpha: 0.08,
+                                        )
                                       : Colors.white,
                                   side: BorderSide(
                                     color: isChosen
@@ -645,7 +647,7 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                       border: Border.all(color: const Color(0xFFE2E8F0)),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.03),
+                          color: Colors.black.withValues(alpha: 0.03),
                           blurRadius: 6,
                           offset: const Offset(0, 2),
                         ),
@@ -783,12 +785,12 @@ class _HelpButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: used
               ? Colors.grey.shade100
-              : AppColors.accent.withOpacity(0.08),
+              : AppColors.accent.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: used
                 ? Colors.grey.shade300
-                : AppColors.accent.withOpacity(0.4),
+                : AppColors.accent.withValues(alpha: 0.4),
             width: 1,
           ),
         ),
@@ -799,10 +801,7 @@ class _HelpButton extends StatelessWidget {
               SizedBox(
                 width: 14,
                 height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: color,
-                ),
+                child: CircularProgressIndicator(strokeWidth: 2, color: color),
               )
             else
               Icon(icon, size: 16, color: color),

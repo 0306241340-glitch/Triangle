@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 from ..auth import CurrentUser, get_current_user
 from ..database import get_db
 from ..errors import ApiError, ok
-from ..models import Attempt, AttemptAnswer, HistoryDetail, Question, QuizHistory, QuizSet, QuizSetQuestion, Transaction, User
-from ..schemas import FiftyFiftyIn, HelpIn, StartIn, SubmitIn
+from ..models import Attempt, AttemptAnswer, HistoryDetail, Question, QuizHistory, QuizSet, QuizSetQuestion, Report, Transaction, User
+from ..schemas import FiftyFiftyIn, HelpIn, ReportIn, StartIn, SubmitIn
 
 router = APIRouter()
 POINTS = {"easy": (10, 5), "medium": (20, 10), "hard": (30, 15)}

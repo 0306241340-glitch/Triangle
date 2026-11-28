@@ -30,20 +30,73 @@ class PvpSocialViewModel extends ChangeNotifier {
 
   bool _daHuy = false;
   StreamSubscription<MatchQueueState>? _langNgheHangDoi;
+  StreamSubscription<List<PvpInvitation>>? _langNgheLoiMoi;
   Completer<PvpActionResult>? _choKetQuaTimTran;
   Future<MatchQueueState>? _yeuCauTimTran;
   final Map<String, Future<PublicProfile?>> _hoSoDaTai = {};
 
   bool dangTimTran = false;
+  bool dangTaiLoiMoi = true;
   String? idDangXuLy;
+  String? loiTaiLoiMoi;
   String? loiDongBoLoiMoi;
   late Future<List<FriendRequest>> dsBanBe;
-  late Stream<List<PvpInvitation>> luongLoiMoi;
+  List<PvpInvitation> danhSachLoiMoi = [];
 
   void init() {
     dsBanBe = dichVuBanBe.loadFriends();
-    luongLoiMoi = dichVuPvp.watchInvitations();
+    _langNgheLoiMoiThachDau();
     _syncInvitations();
+  }
+
+  void _langNgheLoiMoiThachDau() {
+    _langNgheLoiMoi = dichVuPvp.watchInvitations().listen(
+      (loiMoi) {
+        if (_daHuy) return;
+        danhSachLoiMoi = loiMoi;
+        dangTaiLoiMoi = false;
+        loiTaiLoiMoi = null;
+        _baoThayDoiAnToan();
+      },
+      onError: (Object loi) {
+        if (_daHuy) return;
+        dangTaiLoiMoi = false;
+        loiTaiLoiMoi = loi is ApiException ? loi.message : loi.toString();
+        _baoThayDoiAnToan();
+      },
+      onDone: () {
+        if (_daHuy) return;
+        dangTaiLoiMoi = false;
+        loiTaiLoiMoi = 'Kết nối nhận lời mời đã đóng.';
+        _baoThayDoiAnToan();
+      },
+    );
+  }
+
+  Future<void> _xacMinhPhongTimDuoc(
+    String roomId,
+    Completer<PvpActionResult> choKetQua,
+  ) async {
+    try {
+      final trangThai = await dichVuPvp.queueStatus();
+      if (_daHuy || !dangTimTran || choKetQua.isCompleted) return;
+      if (trangThai.roomId == roomId &&
+          (trangThai.status == 'playing' || trangThai.status == 'waiting')) {
+        choKetQua.complete(PvpActionResult(maPhong: roomId));
+      }
+    } on ApiException catch (loi) {
+      if (!_daHuy && dangTimTran && !choKetQua.isCompleted) {
+        choKetQua.complete(PvpActionResult(thongBao: loi.message));
+      }
+    } catch (_) {
+      if (!_daHuy && dangTimTran && !choKetQua.isCompleted) {
+        choKetQua.complete(
+          const PvpActionResult(
+            thongBao: 'Không thể xác minh trạng thái trận đấu.',
+          ),
+        );
+      }
+    }
   }
 
   void _baoThayDoiAnToan() {
@@ -66,6 +119,7 @@ class PvpSocialViewModel extends ChangeNotifier {
       choKetQua.complete(const PvpActionResult());
     }
     _langNgheHangDoi?.cancel();
+    _langNgheLoiMoi?.cancel();
     super.dispose();
   }
 
@@ -85,7 +139,11 @@ class PvpSocialViewModel extends ChangeNotifier {
 
   void reloadInvitations() {
     if (_daHuy) return;
-    luongLoiMoi = dichVuPvp.watchInvitations();
+    final streamCu = _langNgheLoiMoi;
+    if (streamCu != null) unawaited(streamCu.cancel());
+    dangTaiLoiMoi = true;
+    loiTaiLoiMoi = null;
+    _langNgheLoiMoiThachDau();
     _baoThayDoiAnToan();
     _syncInvitations();
   }
@@ -114,8 +172,12 @@ class PvpSocialViewModel extends ChangeNotifier {
     try {
       _langNgheHangDoi = dichVuPvp.watchQueue().listen(
         (hangDoi) {
-          if (choKetQua.isCompleted || hangDoi.roomId == null) return;
-          choKetQua.complete(PvpActionResult(maPhong: hangDoi.roomId));
+          if (choKetQua.isCompleted ||
+              hangDoi.status != 'in_room' ||
+              hangDoi.roomId == null) {
+            return;
+          }
+          unawaited(_xacMinhPhongTimDuoc(hangDoi.roomId!, choKetQua));
         },
         onError: (Object loi) {
           if (!choKetQua.isCompleted) {
@@ -286,6 +348,7 @@ class PvpRoomViewModel extends ChangeNotifier {
   bool _daHuy = false;
   bool _dangTaiPhong = false;
   bool _daThuTaiBangApi = false;
+  int _soBanCapNhatRealtime = 0;
   DateTime? _lanTaiLaiHetGio;
   StreamSubscription<PvpRoom>? _langNghePhong;
   Timer? _dongHoDem;
@@ -294,6 +357,7 @@ class PvpRoomViewModel extends ChangeNotifier {
   bool dangTai = true;
   bool dangGuiDapAn = false;
   bool dangHuy = false;
+  bool dangRoiTran = false;
   int? luaChonDaChon;
   String? loi;
 
@@ -305,8 +369,12 @@ class PvpRoomViewModel extends ChangeNotifier {
         .listen(
           (phongMoi) {
             if (_daHuy) return;
+            _soBanCapNhatRealtime++;
             if (phong?.questionIndex != phongMoi.questionIndex) {
               _lanTaiLaiHetGio = null;
+              luaChonDaChon = phongMoi.mySelectedIndex;
+            } else if (phongMoi.mySelectedIndex != null) {
+              luaChonDaChon = phongMoi.mySelectedIndex;
             }
             phong = phongMoi;
             loi = null;
@@ -331,6 +399,7 @@ class PvpRoomViewModel extends ChangeNotifier {
             }
           },
         );
+    loadRoom();
     _dongHoDem = Timer.periodic(const Duration(seconds: 1), (_) {
       final phongHienTai = phong;
       if (_daHuy || phongHienTai?.status != 'playing') return;
@@ -373,11 +442,15 @@ class PvpRoomViewModel extends ChangeNotifier {
   Future<void> loadRoom() async {
     if (_dangTaiPhong || _daHuy) return;
     _dangTaiPhong = true;
+    final soBanCapNhatRealtime = _soBanCapNhatRealtime;
     try {
       final phongMoi = await dichVu.loadRoom(maPhong);
-      if (_daHuy) return;
+      if (_daHuy || soBanCapNhatRealtime != _soBanCapNhatRealtime) return;
       if (phong?.questionIndex != phongMoi.questionIndex) {
         _lanTaiLaiHetGio = null;
+        luaChonDaChon = phongMoi.mySelectedIndex;
+      } else if (phongMoi.mySelectedIndex != null) {
+        luaChonDaChon = phongMoi.mySelectedIndex;
       }
       phong = phongMoi;
       loi = null;
@@ -385,7 +458,7 @@ class PvpRoomViewModel extends ChangeNotifier {
         _dongHoDem?.cancel();
       }
     } catch (loi) {
-      if (_daHuy) return;
+      if (_daHuy || soBanCapNhatRealtime != _soBanCapNhatRealtime) return;
       this.loi = loi is ApiException ? loi.message : loi.toString();
     } finally {
       _dangTaiPhong = false;
@@ -420,6 +493,32 @@ class PvpRoomViewModel extends ChangeNotifier {
     }
   }
 
+  Future<String?> forfeitMatch() async {
+    final phongHienTai = phong;
+    if (phongHienTai == null ||
+        phongHienTai.status != 'playing' ||
+        dangRoiTran ||
+        _daHuy) {
+      return null;
+    }
+
+    dangRoiTran = true;
+    _baoThayDoiAnToan();
+    try {
+      phong = await dichVu.forfeitMatch(maPhong);
+      loi = null;
+      _dongHoDem?.cancel();
+      return null;
+    } on ApiException catch (loi) {
+      return loi.message;
+    } catch (loi) {
+      return 'Không thể rời trận: $loi';
+    } finally {
+      dangRoiTran = false;
+      _baoThayDoiAnToan();
+    }
+  }
+
   Future<String?> submitAnswer(int chiSoLuaChon) async {
     final phongHienTai = phong;
     if (phongHienTai == null ||
@@ -441,12 +540,14 @@ class PvpRoomViewModel extends ChangeNotifier {
       return null;
     } catch (loi) {
       await loadRoom();
+      if (phong?.myAnswered != true) {
+        luaChonDaChon = null;
+      }
       return loi is ApiException
           ? loi.message
           : 'Không thể gửi đáp án. Vui lòng thử lại.';
     } finally {
       dangGuiDapAn = false;
-      luaChonDaChon = null;
       _baoThayDoiAnToan();
     }
   }
