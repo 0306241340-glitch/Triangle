@@ -161,9 +161,7 @@ class _FavoritesScreenState extends State<FavoritesScreen>
         },
       );
       if (!mounted) return;
-      setState(
-        () => _favorites.removeWhere((item) => item.id == favorite.id),
-      );
+      setState(() => _favorites.removeWhere((item) => item.id == favorite.id));
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Đã bỏ mục khỏi danh sách yêu thích.')),
       );
@@ -179,7 +177,8 @@ class _FavoritesScreenState extends State<FavoritesScreen>
   }
 
   Future<void> _openQuizSet(QuizSet quizSet) async {
-    final topic = _topicFor(quizSet.topicId) ??
+    final topic =
+        _topicFor(quizSet.topicId) ??
         Topic(
           id: quizSet.topicId,
           name: 'Chủ đề đã lưu',
@@ -270,44 +269,44 @@ class _FavoritesScreenState extends State<FavoritesScreen>
           ? const Center(child: CircularProgressIndicator())
           : _error != null
           ? _buildError()
-              : Column(
-                  children: [
-                    if (_topicFavoritesError != null)
-                      Card(
-                        color: const Color(0xFFFFFBEB),
-                        child: ListTile(
-                          leading: const Icon(
-                            Icons.warning_amber_rounded,
-                            color: Color(0xFFD97706),
-                          ),
-                          title: const Text('Chưa tải được chủ đề yêu thích'),
-                          subtitle: Text(_topicFavoritesError!),
-                          trailing: IconButton(
-                            tooltip: 'Thử lại',
-                            onPressed: _loadFavorites,
-                            icon: const Icon(Icons.refresh),
-                          ),
-                        ),
+          : Column(
+              children: [
+                if (_topicFavoritesError != null)
+                  Card(
+                    color: const Color(0xFFFFFBEB),
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.warning_amber_rounded,
+                        color: Color(0xFFD97706),
                       ),
-                    Expanded(
-                      child: TabBarView(
-                        controller: _tabs,
-                        children: [
-                          _buildFavoriteList(
-                            _favoriteTopics,
-                            emptyMessage: 'Bạn chưa lưu chủ đề nào.',
-                            itemBuilder: _buildTopicFavorite,
-                          ),
-                          _buildFavoriteList(
-                            _favoriteQuizSets,
-                            emptyMessage: 'Bạn chưa lưu bộ đề nào.',
-                            itemBuilder: _buildQuizSetFavorite,
-                          ),
-                        ],
+                      title: const Text('Chưa tải được chủ đề yêu thích'),
+                      subtitle: Text(_topicFavoritesError!),
+                      trailing: IconButton(
+                        tooltip: 'Thử lại',
+                        onPressed: _loadFavorites,
+                        icon: const Icon(Icons.refresh),
                       ),
                     ),
-                  ],
+                  ),
+                Expanded(
+                  child: TabBarView(
+                    controller: _tabs,
+                    children: [
+                      _buildFavoriteList(
+                        _favoriteTopics,
+                        emptyMessage: 'Bạn chưa lưu chủ đề nào.',
+                        itemBuilder: _buildTopicFavorite,
+                      ),
+                      _buildFavoriteList(
+                        _favoriteQuizSets,
+                        emptyMessage: 'Bạn chưa lưu bộ đề nào.',
+                        itemBuilder: _buildQuizSetFavorite,
+                      ),
+                    ],
+                  ),
                 ),
+              ],
+            ),
     );
   }
 
@@ -426,7 +425,10 @@ class _FavoritesScreenState extends State<FavoritesScreen>
                   borderRadius: BorderRadius.circular(10),
                 ),
                 alignment: Alignment.center,
-                child: const Icon(Icons.quiz_outlined, color: Color(0xFF4F46E5)),
+                child: const Icon(
+                  Icons.quiz_outlined,
+                  color: Color(0xFF4F46E5),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -491,7 +493,9 @@ class _FavoritesScreenState extends State<FavoritesScreen>
     child: ListTile(
       leading: const Icon(Icons.bookmark_outline),
       title: Text(
-        favorite.targetType == 'topic' ? 'Chủ đề không còn khả dụng' : 'Bộ đề không còn khả dụng',
+        favorite.targetType == 'topic'
+            ? 'Chủ đề không còn khả dụng'
+            : 'Bộ đề không còn khả dụng',
       ),
       subtitle: Text(favorite.targetId),
       trailing: _removeButton(favorite),

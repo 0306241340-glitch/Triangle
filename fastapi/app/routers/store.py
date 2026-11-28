@@ -22,19 +22,36 @@ def _item(item: Item) -> dict:
     }
 
 
-def _catalog(db: Session, user_id: str) -> dict:
+def _catalog(db: Session, user_id: str, include_user_items: bool = False) -> dict:
     account = db.query(User).filter(User.uid == user_id).first()
     items = db.query(Item).filter(Item.is_active.is_(True)).order_by(Item.name).all()
-    inventory = {}
-    for row in db.query(UserItem).filter(
+    user_items = db.query(UserItem).filter(
         UserItem.user_id == user_id, UserItem.quantity > 0
-    ).all():
-        inventory[row.item_id] = inventory.get(row.item_id, 0) + row.quantity
-    return {
+    ).all()
+    inventory = {}
+    for user_item in user_items:
+        quantity = user_item.quantity or 0
+        inventory[user_item.item_id] = (
+            inventory.get(user_item.item_id, 0) + quantity
+        )
+
+    catalog = {
         "coins": account.coins or 0,
         "items": [_item(item) for item in items],
         "inventory": inventory,
     }
+    if include_user_items:
+        catalog["userItems"] = [
+            {
+                "id": user_item.id,
+                "userId": user_item.user_id,
+                "itemId": user_item.item_id,
+                "quantity": user_item.quantity or 0,
+                "equipped": bool(user_item.equipped),
+            }
+            for user_item in user_items
+        ]
+    return catalog
 
 
 @router.get("/items")
@@ -46,21 +63,7 @@ def list_items(user: CurrentUser = Depends(get_current_user),
 @router.get("/inventory")
 def inventory(user: CurrentUser = Depends(get_current_user),
               db: Session = Depends(get_db)):
-    catalog = _catalog(db, user.uid)
-    rows = db.query(UserItem).filter(
-        UserItem.user_id == user.uid, UserItem.quantity > 0
-    ).all()
-    catalog["userItems"] = [
-        {
-            "id": row.id,
-            "userId": row.user_id,
-            "itemId": row.item_id,
-            "quantity": row.quantity or 0,
-            "equipped": bool(row.equipped),
-        }
-        for row in rows
-    ]
-    return ok(catalog)
+    return ok(_catalog(db, user.uid, include_user_items=True))
 
 
 @router.post("/purchase")

@@ -71,10 +71,7 @@ class FriendService {
 
     final dsBan = await _api.get('/friends') as List;
 
-    return dsBan.map((duLieu) {
-      final yeuCau = duLieu as Map<String, dynamic>;
-      return FriendRequest.fromJson(yeuCau['id'].toString(), yeuCau);
-    }).toList();
+    return dsBan.map(_taoYeuCau).toList();
   }
 
   Future<List<FriendRequest>> loadRequests({required bool laLoiMoiDen}) async {
@@ -85,10 +82,12 @@ class FriendService {
       query: {'direction': laLoiMoiDen ? 'incoming' : 'outgoing'},
     ) as List;
 
-    return dsLoiMoi.map((duLieu) {
-      final yeuCau = duLieu as Map<String, dynamic>;
-      return FriendRequest.fromJson(yeuCau['id'].toString(), yeuCau);
-    }).toList();
+    return dsLoiMoi.map(_taoYeuCau).toList();
+  }
+
+  FriendRequest _taoYeuCau(dynamic duLieu) {
+    final yeuCau = duLieu as Map<String, dynamic>;
+    return FriendRequest.fromJson(yeuCau['id'].toString(), yeuCau);
   }
 
   Future<PublicProfile?> getPublicProfile(String maNguoiDung) async {

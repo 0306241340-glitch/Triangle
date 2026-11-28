@@ -15,9 +15,7 @@ import '../models/topic_model.dart';
 import '../services/store_service.dart';
 
 class HomeViewModel extends ChangeNotifier {
-  HomeViewModel({ApiClient? api, FirebaseAuth? auth})
-    : _api = api ?? ApiClient(),
-      _auth = auth;
+  HomeViewModel({ApiClient? api, this._auth}) : _api = api ?? ApiClient();
 
   final ApiClient _api;
   final FirebaseAuth? _auth;

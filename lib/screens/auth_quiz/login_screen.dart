@@ -131,12 +131,10 @@ class _LoginScreenState extends State<LoginScreen> {
                       decoration: BoxDecoration(
                         color: const Color(0xFFEFF6FF),
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(width: 0.5)
+                        border: Border.all(width: 0.5),
                       ),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(
-                          20,
-                        ),
+                        borderRadius: BorderRadius.circular(20),
                         child: Image.asset(
                           'assets/logo.jpg',
                           width: 140,

@@ -29,21 +29,57 @@ class _PvpSocialScreenState extends State<PvpSocialScreen>
   late final PvpSocialViewModel _boDieuKhien;
   bool _tuTaoViewModel = false;
   late final TabController _boChuyenTab;
+  final Set<String> _maLoiMoiDaBiet = {};
+  bool _daNhanDanhSachLoiMoi = false;
 
   @override
   void initState() {
     super.initState();
     _tuTaoViewModel = widget.vm == null;
     _boDieuKhien = widget.vm ?? PvpSocialViewModel();
-    _boDieuKhien.init();
     _boChuyenTab = TabController(length: 3, vsync: this);
+    _boDieuKhien.addListener(_khiViewModelThayDoi);
+    _boDieuKhien.init();
   }
 
   @override
   void dispose() {
+    _boDieuKhien.removeListener(_khiViewModelThayDoi);
     _boChuyenTab.dispose();
     if (_tuTaoViewModel) _boDieuKhien.dispose();
     super.dispose();
+  }
+
+  void _khiViewModelThayDoi() {
+    final loiMoi = _boDieuKhien.danhSachLoiMoi;
+    final maLoiMoi = loiMoi.map((item) => item.roomId).toSet();
+    final loiMoiMoi = _daNhanDanhSachLoiMoi
+        ? loiMoi
+              .where((item) => !_maLoiMoiDaBiet.contains(item.roomId))
+              .toList()
+        : <PvpInvitation>[];
+    _daNhanDanhSachLoiMoi = true;
+    _maLoiMoiDaBiet
+      ..clear()
+      ..addAll(maLoiMoi);
+
+    if (!mounted || loiMoiMoi.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      if (messenger == null) return;
+      final thongBao = loiMoiMoi.length == 1
+          ? 'Bạn nhận được lời mời thách đấu từ ${loiMoiMoi.first.hostName}.'
+          : 'Bạn nhận được ${loiMoiMoi.length} lời mời thách đấu mới.';
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(thongBao),
+            action: SnackBarAction(label: 'Xem', onPressed: _moTabLoiMoi),
+          ),
+        );
+    });
   }
 
   void _taiLaiBanBe() {
@@ -58,8 +94,8 @@ class _PvpSocialScreenState extends State<PvpSocialScreen>
     return _boDieuKhien.getProfile(idNguoiDung);
   }
 
-  Future<void> _timTranNgauNhien() async {
-    final ketQua = await _boDieuKhien.startQueue();
+  Future<void> _xuLyKetQua(Future<PvpActionResult> Function() tacVu) async {
+    final ketQua = await tacVu();
     if (!mounted) return;
     if (ketQua.maPhong != null) {
       await _moPhong(ketQua.maPhong!);
@@ -68,41 +104,17 @@ class _PvpSocialScreenState extends State<PvpSocialScreen>
     }
   }
 
-  Future<void> _huyTimTran() async {
-    final ketQua = await _boDieuKhien.cancelQueue();
-    if (!mounted) return;
-    if (ketQua.maPhong != null) {
-      await _moPhong(ketQua.maPhong!);
-    } else if (ketQua.thongBao != null) {
-      _hienThongBao(ketQua.thongBao!);
-    }
-  }
+  Future<void> _timTranNgauNhien() => _xuLyKetQua(_boDieuKhien.startQueue);
 
-  Future<void> _thachDauBan(String idBan) async {
-    final ketQua = await _boDieuKhien.inviteFriend(idBan);
-    if (!mounted) return;
-    if (ketQua.maPhong != null) {
-      await _moPhong(ketQua.maPhong!);
-    } else if (ketQua.thongBao != null) {
-      _hienThongBao(ketQua.thongBao!);
-    }
-  }
+  Future<void> _huyTimTran() => _xuLyKetQua(_boDieuKhien.cancelQueue);
 
-  Future<void> _phanHoiLoiMoi(
-    PvpInvitation loiMoi, {
-    required bool chapNhan,
-  }) async {
-    final ketQua = await _boDieuKhien.respondToInvitation(
-      loiMoi,
-      chapNhan: chapNhan,
-    );
-    if (!mounted) return;
-    if (ketQua.maPhong != null) {
-      await _moPhong(ketQua.maPhong!);
-    } else if (ketQua.thongBao != null) {
-      _hienThongBao(ketQua.thongBao!);
-    }
-  }
+  Future<void> _phanHoiLoiMoi(PvpInvitation loiMoi, {required bool chapNhan}) =>
+      _xuLyKetQua(
+        () => _boDieuKhien.respondToInvitation(loiMoi, chapNhan: chapNhan),
+      );
+
+  Future<void> _thachDauBan(String idBan) =>
+      _xuLyKetQua(() => _boDieuKhien.inviteFriend(idBan));
 
   Future<void> _moPhong(String maPhong) async {
     if (!mounted) return;
@@ -154,6 +166,10 @@ class _PvpSocialScreenState extends State<PvpSocialScreen>
     _boChuyenTab.animateTo(1);
   }
 
+  void _moTabLoiMoi() {
+    _boChuyenTab.animateTo(2);
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -174,10 +190,39 @@ class _PvpSocialScreenState extends State<PvpSocialScreen>
             indicatorColor: _mauXanh,
             indicatorWeight: 3,
             dividerColor: _mauVien,
-            tabs: const [
-              Tab(text: 'Đấu nhanh'),
-              Tab(text: 'Thách bạn'),
-              Tab(text: 'Lời mời'),
+            tabs: [
+              const Tab(text: 'Đấu nhanh'),
+              const Tab(text: 'Thách bạn'),
+              Tab(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Lời mời'),
+                    if (_boDieuKhien.danhSachLoiMoi.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _mauXanh,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          _boDieuKhien.danhSachLoiMoi.length > 99
+                              ? '99+'
+                              : '${_boDieuKhien.danhSachLoiMoi.length}',
+                          style: AppTheme.caption.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -570,64 +615,58 @@ class _PvpSocialScreenState extends State<PvpSocialScreen>
   }
 
   Widget _tabLoiMoi() {
-    return StreamBuilder<List<PvpInvitation>>(
-      stream: _boDieuKhien.luongLoiMoi,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _trangThaiLoi(
-            'Không tải được lời mời thách đấu.',
-            _taiLaiLoiMoi,
-          );
-        }
-        if (!snapshot.hasData) {
-          return const Center(
-            child: CircularProgressIndicator(color: _mauXanh),
-          );
-        }
-        final danhSachLoiMoi = snapshot.data!;
-        if (danhSachLoiMoi.isEmpty) {
-          if (_boDieuKhien.loiDongBoLoiMoi != null) {
-            return _trangThaiLoi(
-              'Không thể đồng bộ lời mời thách đấu: '
-              '${_boDieuKhien.loiDongBoLoiMoi}',
-              _taiLaiLoiMoi,
-            );
-          }
-          return _trangThaiTrong(
-            bieuTuong: Icons.mark_email_unread_outlined,
-            tieuDe: 'Chưa có lời mời nào',
-            moTa: 'Lời mời thách đấu từ bạn bè sẽ xuất hiện ở đây.',
-            thaoTac: SizedBox(
-              width: double.infinity,
-              height: 54,
-              child: FilledButton(
-                onPressed: _moTabThachBan,
-                style: FilledButton.styleFrom(
-                  backgroundColor: _mauXanh,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: const Text(
-                  'Thách đấu bạn bè',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
+    if (_boDieuKhien.loiTaiLoiMoi != null) {
+      return _trangThaiLoi(
+        'Không tải được lời mời thách đấu: ${_boDieuKhien.loiTaiLoiMoi}',
+        _taiLaiLoiMoi,
+      );
+    }
+
+    final danhSachLoiMoi = _boDieuKhien.danhSachLoiMoi;
+    if (_boDieuKhien.dangTaiLoiMoi && danhSachLoiMoi.isEmpty) {
+      return const Center(child: CircularProgressIndicator(color: _mauXanh));
+    }
+    if (danhSachLoiMoi.isEmpty) {
+      if (_boDieuKhien.loiDongBoLoiMoi != null) {
+        return _trangThaiLoi(
+          'Không thể đồng bộ lời mời thách đấu: '
+          '${_boDieuKhien.loiDongBoLoiMoi}',
+          _taiLaiLoiMoi,
+        );
+      }
+      return _trangThaiTrong(
+        bieuTuong: Icons.mark_email_unread_outlined,
+        tieuDe: 'Chưa có lời mời nào',
+        moTa: 'Lời mời thách đấu từ bạn bè sẽ xuất hiện ở đây.',
+        thaoTac: SizedBox(
+          width: double.infinity,
+          height: 54,
+          child: FilledButton(
+            onPressed: _moTabThachBan,
+            style: FilledButton.styleFrom(
+              backgroundColor: _mauXanh,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
               ),
             ),
-          );
-        }
-        return RefreshIndicator(
-          onRefresh: () async => _taiLaiLoiMoi(),
-          color: _mauXanh,
-          child: ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: danhSachLoiMoi.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, index) => _theLoiMoi(danhSachLoiMoi[index]),
+            child: const Text(
+              'Thách đấu bạn bè',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
           ),
-        );
-      },
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: () async => _taiLaiLoiMoi(),
+      color: _mauXanh,
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: danhSachLoiMoi.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) => _theLoiMoi(danhSachLoiMoi[index]),
+      ),
     );
   }
 
@@ -863,37 +902,69 @@ class PvpRoomScreen extends StatefulWidget {
 
 class _PvpRoomScreenState extends State<PvpRoomScreen> {
   PvpRoomViewModel get _boDieuKhien => widget.roomVm;
-  bool _tuTaoViewModel = false;
+  bool _dangXacNhanRoiTran = false;
 
   @override
   void initState() {
     super.initState();
-    _tuTaoViewModel = true;
     _boDieuKhien.init();
   }
 
   @override
   void dispose() {
-    if (_tuTaoViewModel) _boDieuKhien.dispose();
+    _boDieuKhien.dispose();
     super.dispose();
   }
 
-  Future<void> _taiPhong() async {
-    await _boDieuKhien.loadRoom();
+  void _hienThongBao(String noiDung) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(noiDung)));
   }
 
   Future<void> _guiCauTraLoi(int luaChon) async {
     final loi = await _boDieuKhien.submitAnswer(luaChon);
-    if (mounted && loi != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(loi)));
-    }
+    if (mounted && loi != null) _hienThongBao(loi);
   }
 
   Future<void> _huyLoiMoi() async {
     final loi = await _boDieuKhien.cancelInvitation();
-    if (mounted && loi != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(loi)));
+    if (mounted && loi != null) _hienThongBao(loi);
+  }
+
+  Future<void> _quayLai(PvpRoom? phong) async {
+    if (phong?.status != 'playing') {
+      await Navigator.maybePop(context);
+      return;
     }
+    if (_dangXacNhanRoiTran || _boDieuKhien.dangRoiTran) return;
+
+    _dangXacNhanRoiTran = true;
+    final xacNhan = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Rời trận đấu?'),
+        content: const Text(
+          'Nếu rời trận, bạn sẽ bị xử thua và đối thủ được tính thắng.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Ở lại trận'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Rời trận'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    _dangXacNhanRoiTran = false;
+    if (xacNhan != true) return;
+
+    final loi = await _boDieuKhien.forfeitMatch();
+    if (mounted && loi != null) _hienThongBao(loi);
   }
 
   @override
@@ -902,16 +973,30 @@ class _PvpRoomScreenState extends State<PvpRoomScreen> {
       animation: _boDieuKhien,
       builder: (context, _) {
         final phong = _boDieuKhien.phong;
-        return Scaffold(
-          backgroundColor: AppColors.background,
-          appBar: AppBar(title: const Text('Trận đấu')),
-          body: _boDieuKhien.dangTai
-              ? const Center(
-                  child: CircularProgressIndicator(color: AppColors.primary),
-                )
-              : phong == null
-              ? _trangThaiTaiLoi()
-              : _noiDungPhong(phong),
+        return PopScope<void>(
+          canPop: phong?.status != 'playing',
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && phong?.status == 'playing') {
+              _quayLai(phong);
+            }
+          },
+          child: Scaffold(
+            backgroundColor: AppColors.background,
+            appBar: AppBar(
+              leading: IconButton(
+                onPressed: () => _quayLai(phong),
+                icon: const Icon(Icons.arrow_back),
+              ),
+              title: const Text('Trận đấu'),
+            ),
+            body: _boDieuKhien.dangTai
+                ? const Center(
+                    child: CircularProgressIndicator(color: AppColors.primary),
+                  )
+                : phong == null
+                ? _trangThaiTaiLoi()
+                : _noiDungPhong(phong),
+          ),
         );
       },
     );
@@ -936,7 +1021,7 @@ class _PvpRoomScreenState extends State<PvpRoomScreen> {
             ),
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: _taiPhong,
+              onPressed: _boDieuKhien.loadRoom,
               icon: const Icon(Icons.refresh),
               label: const Text('Thử tải lại'),
             ),
@@ -959,42 +1044,12 @@ class _PvpRoomScreenState extends State<PvpRoomScreen> {
         child: CircularProgressIndicator(color: AppColors.primary),
       );
     }
-    final laChuPhong = _boDieuKhien.maNguoiDung == phong.hostId;
     final giayCon = _tinhGiayCon(phong);
     final mauDem = giayCon <= 5 ? AppColors.error : AppColors.primary;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: _theDiem(
-                ten: laChuPhong ? 'Bạn' : phong.hostName,
-                diem: phong.hostScore,
-                laBan: laChuPhong,
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 10),
-              child: Text(
-                'VS',
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            Expanded(
-              child: _theDiem(
-                ten: laChuPhong ? phong.guestName : 'Bạn',
-                diem: phong.guestScore,
-                laBan: !laChuPhong,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -1073,13 +1128,40 @@ class _PvpRoomScreenState extends State<PvpRoomScreen> {
         ),
         const SizedBox(height: 4),
         ...cauHoi.options.asMap().entries.map((luaChon) {
-          final dangChon = _boDieuKhien.luaChonDaChon == luaChon.key;
+          final luaChonCuaToi =
+              phong.mySelectedIndex ?? _boDieuKhien.luaChonDaChon;
+          final dangChon = luaChonCuaToi == luaChon.key;
+          final hienDapAn = phong.answerRevealed && phong.correctIndex != null;
+          final laDapAnDung = hienDapAn && phong.correctIndex == luaChon.key;
+          final laLuaChonSai = hienDapAn && dangChon && !laDapAnDung;
+          final mauNen = laDapAnDung
+              ? AppColors.success.withValues(alpha: 0.12)
+              : laLuaChonSai
+              ? AppColors.error.withValues(alpha: 0.12)
+              : dangChon
+              ? AppColors.primarySurface
+              : Colors.white;
+          final mauVien = laDapAnDung
+              ? AppColors.success
+              : laLuaChonSai
+              ? AppColors.error
+              : dangChon
+              ? AppColors.primaryLight
+              : AppColors.border;
+          final mauChu = laDapAnDung
+              ? AppColors.success
+              : laLuaChonSai
+              ? AppColors.error
+              : AppColors.textPrimary;
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: SizedBox(
               width: double.infinity,
               child: OutlinedButton(
-                onPressed: phong.myAnswered || _boDieuKhien.dangGuiDapAn
+                onPressed:
+                    phong.myAnswered ||
+                        phong.answerRevealed ||
+                        _boDieuKhien.dangGuiDapAn
                     ? null
                     : () => _guiCauTraLoi(luaChon.key),
                 style: OutlinedButton.styleFrom(
@@ -1088,14 +1170,8 @@ class _PvpRoomScreenState extends State<PvpRoomScreen> {
                     horizontal: 14,
                     vertical: 15,
                   ),
-                  backgroundColor: phong.myAnswered && dangChon
-                      ? AppColors.primarySurface
-                      : Colors.white,
-                  side: BorderSide(
-                    color: phong.myAnswered && dangChon
-                        ? AppColors.primaryLight
-                        : AppColors.border,
-                  ),
+                  backgroundColor: mauNen,
+                  side: BorderSide(color: mauVien),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -1104,23 +1180,41 @@ class _PvpRoomScreenState extends State<PvpRoomScreen> {
                   children: [
                     CircleAvatar(
                       radius: 15,
-                      backgroundColor: AppColors.primarySurface,
+                      backgroundColor: mauNen,
                       child: Text(
                         String.fromCharCode(65 + luaChon.key),
                         style: const TextStyle(
-                          color: AppColors.primary,
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                        ),
+                        ).copyWith(color: mauChu),
                       ),
                     ),
                     const SizedBox(width: 12),
-                    Expanded(child: Text(luaChon.value, style: AppTheme.body)),
-                    if (dangChon && _boDieuKhien.dangGuiDapAn)
+                    Expanded(
+                      child: Text(
+                        luaChon.value,
+                        style: AppTheme.body.copyWith(
+                          color: mauChu,
+                          fontWeight: dangChon || laDapAnDung
+                              ? FontWeight.w600
+                              : null,
+                        ),
+                      ),
+                    ),
+                    if (laDapAnDung)
+                      const Icon(Icons.check_circle, color: AppColors.success)
+                    else if (laLuaChonSai)
+                      const Icon(Icons.cancel, color: AppColors.error)
+                    else if (dangChon && _boDieuKhien.dangGuiDapAn)
                       const SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else if (dangChon)
+                      const Icon(
+                        Icons.check_circle_outline,
+                        color: AppColors.primary,
                       ),
                   ],
                 ),
@@ -1128,35 +1222,6 @@ class _PvpRoomScreenState extends State<PvpRoomScreen> {
             ),
           );
         }),
-        if (phong.myAnswered)
-          Container(
-            margin: const EdgeInsets.only(top: 4),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.primarySurface,
-              borderRadius: BorderRadius.circular(AppTheme.cardRadius),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.check_circle_outline,
-                  color: AppColors.primary,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    phong.opponentAnswered
-                        ? 'Cả hai đã trả lời. Đang chuyển câu...'
-                        : 'Đã gửi đáp án. Đang chờ đối thủ...',
-                    style: const TextStyle(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         if (_boDieuKhien.loi != null) ...[
           const SizedBox(height: 8),
           Text(
@@ -1233,50 +1298,6 @@ class _PvpRoomScreenState extends State<PvpRoomScreen> {
     );
   }
 
-  Widget _theDiem({
-    required String ten,
-    required int diem,
-    required bool laBan,
-  }) {
-    return Card(
-      elevation: 0,
-      color: laBan ? AppColors.primarySurface : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: laBan ? AppColors.primaryLight : AppColors.border,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-        child: Column(
-          children: [
-            Text(
-              laBan ? 'BẠN' : 'ĐỐI THỦ',
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0.6,
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              ten,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTheme.cardTitle,
-            ),
-            Text(
-              '$diem điểm',
-              style: AppTheme.sectionTitle.copyWith(color: AppColors.primary),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   int _tinhGiayCon(PvpRoom phong) {
     final batDauLuc = phong.questionStartTime;
     if (batDauLuc == null) return phong.questionSeconds;
@@ -1289,46 +1310,117 @@ class _PvpRoomScreenState extends State<PvpRoomScreen> {
 
   Widget _ketQuaTran(PvpRoom phong) {
     final idNguoiChoi = _boDieuKhien.maNguoiDung;
-    final hoa = phong.winnerId == null;
+    final biHuy = phong.status == 'cancelled';
+    final hoa = !biHuy && phong.winnerId == null;
     final thang = phong.winnerId == idNguoiChoi;
-    final tieuDe = phong.status == 'cancelled'
+    final nguoiChoiLaChu = idNguoiChoi == phong.hostId;
+    final tenNguoiChoi = nguoiChoiLaChu ? phong.hostName : phong.guestName;
+    final tenDoiThu = nguoiChoiLaChu ? phong.guestName : phong.hostName;
+    final diemNguoiChoi = nguoiChoiLaChu ? phong.hostScore : phong.guestScore;
+    final diemDoiThu = nguoiChoiLaChu ? phong.guestScore : phong.hostScore;
+    final mauKetQua = biHuy
+        ? AppColors.textSecondary
+        : hoa
+        ? AppColors.primary
+        : thang
+        ? AppColors.success
+        : AppColors.error;
+    final bieuTuong = biHuy
+        ? Icons.sports_kabaddi_outlined
+        : hoa
+        ? Icons.handshake_outlined
+        : thang
+        ? Icons.emoji_events_rounded
+        : Icons.sentiment_dissatisfied_rounded;
+    final tieuDe = biHuy
         ? 'Trận đấu đã bị hủy'
         : hoa
         ? 'Trận đấu hòa!'
         : thang
-        ? 'Bạn đã chiến thắng!'
-        : 'Đối thủ chiến thắng';
+        ? 'BẠN CHIẾN THẮNG!'
+        : 'BẠN ĐÃ THUA';
+    final moTa = biHuy
+        ? 'Trận đấu chưa được hoàn thành.'
+        : hoa
+        ? 'Hai người chơi có số điểm bằng nhau.'
+        : thang
+        ? 'Chúc mừng, bạn đã thắng trận này!'
+        : 'Cố gắng thêm nhé, trận sau sẽ tốt hơn!';
+
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              phong.status == 'cancelled'
-                  ? Icons.sports_kabaddi_outlined
-                  : Icons.emoji_events_rounded,
-              size: 68,
-              color: phong.status == 'cancelled'
-                  ? AppColors.textSecondary
-                  : AppColors.accent,
+            Container(
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                color: mauKetQua.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(bieuTuong, size: 68, color: mauKetQua),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 18),
             Text(
               tieuDe,
-              style: AppTheme.pageTitle,
+              style: AppTheme.pageTitle.copyWith(color: mauKetQua),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
             Text(
-              '${phong.hostName}  ${phong.hostScore}  -  '
-              '${phong.guestScore}  ${phong.guestName}',
+              moTa,
               textAlign: TextAlign.center,
-              style: AppTheme.cardTitle.copyWith(
-                color: AppColors.textSecondary,
+              style: AppTheme.body.copyWith(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 24),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _ketQuaDiemNguoiChoi(
+                      vaiTro: 'BẠN',
+                      ten: tenNguoiChoi,
+                      diem: diemNguoiChoi,
+                      mau: biHuy || hoa
+                          ? AppColors.primary
+                          : thang
+                          ? AppColors.success
+                          : AppColors.error,
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                    child: Text(
+                      'VS',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: _ketQuaDiemNguoiChoi(
+                      vaiTro: 'ĐỐI THỦ',
+                      ten: tenDoiThu,
+                      diem: diemDoiThu,
+                      mau: biHuy || hoa
+                          ? AppColors.textSecondary
+                          : thang
+                          ? AppColors.textSecondary
+                          : AppColors.success,
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
             FilledButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Quay lại'),
@@ -1336,6 +1428,35 @@ class _PvpRoomScreenState extends State<PvpRoomScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _ketQuaDiemNguoiChoi({
+    required String vaiTro,
+    required String ten,
+    required int diem,
+    required Color mau,
+  }) {
+    return Column(
+      children: [
+        Text(
+          vaiTro,
+          style: const TextStyle(
+            color: AppColors.textSecondary,
+            fontSize: 10,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.6,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          ten,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTheme.cardTitle,
+        ),
+        Text('$diem điểm', style: AppTheme.sectionTitle.copyWith(color: mau)),
+      ],
     );
   }
 }

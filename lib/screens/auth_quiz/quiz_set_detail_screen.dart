@@ -351,7 +351,8 @@ class _QuizSetDetailScreenState extends State<QuizSetDetailScreen> {
                     style: TextStyle(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 6),
-                  Row(
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       for (var star = 1; star <= 5; star++)
                         IconButton(
@@ -371,15 +372,15 @@ class _QuizSetDetailScreenState extends State<QuizSetDetailScreen> {
                             size: 28,
                           ),
                         ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '$_selectedRating/5 sao',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: Colors.black54,
-                        ),
-                      ),
                     ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '$_selectedRating/5 sao',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: Colors.black54,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   TextField(
@@ -430,15 +431,11 @@ class _QuizSetDetailScreenState extends State<QuizSetDetailScreen> {
                 child: ListTile(
                   leading: CircleAvatar(
                     child: Text(
-                      r.userName.isNotEmpty
-                          ? r.userName[0].toUpperCase()
-                          : '?',
+                      r.userName.isNotEmpty ? r.userName[0].toUpperCase() : '?',
                     ),
                   ),
                   title: Text(r.userName),
-                  subtitle: r.comment.trim().isEmpty
-                      ? null
-                      : Text(r.comment),
+                  subtitle: r.comment.trim().isEmpty ? null : Text(r.comment),
                   trailing: Text('⭐' * r.rating.clamp(1, 5)),
                 ),
               ),

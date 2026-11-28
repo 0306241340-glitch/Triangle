@@ -38,6 +38,9 @@ class PvpRoom {
     required this.myAnswered,
     required this.opponentAnswered,
     required this.winnerId,
+    this.mySelectedIndex,
+    this.correctIndex,
+    this.answerRevealed = false,
   });
 
   final String id;
@@ -56,6 +59,9 @@ class PvpRoom {
   final bool myAnswered;
   final bool opponentAnswered;
   final String? winnerId;
+  final int? mySelectedIndex;
+  final int? correctIndex;
+  final bool answerRevealed;
 
   factory PvpRoom.fromJson(Map<String, dynamic> json) {
     final rawQuestion = json['question'];
@@ -81,6 +87,9 @@ class PvpRoom {
       myAnswered: json['myAnswered'] as bool? ?? false,
       opponentAnswered: json['opponentAnswered'] as bool? ?? false,
       winnerId: json['winnerId'] as String?,
+      mySelectedIndex: (json['mySelectedIndex'] as num?)?.toInt(),
+      correctIndex: (json['correctIndex'] as num?)?.toInt(),
+      answerRevealed: json['answerRevealed'] as bool? ?? false,
     );
   }
 }

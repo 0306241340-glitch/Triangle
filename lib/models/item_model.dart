@@ -1,4 +1,11 @@
 class StoreItem {
+  static const categoryLabels = {
+    'all': 'Tất cả',
+    'help': 'Trợ giúp',
+    'frame': 'Khung avatar',
+    'title': 'Danh hiệu',
+  };
+
   const StoreItem({
     required this.id,
     required this.name,
@@ -18,6 +25,12 @@ class StoreItem {
   final String imageUrl;
 
   bool get isStackable => type == 'help' || type == 'lifeline';
+
+  bool matchesCategory(String category) {
+    if (category == 'all') return true;
+    if (category == 'help') return type == 'help' || type == 'lifeline';
+    return type == category;
+  }
 
   factory StoreItem.fromJson(Map<String, dynamic> json) {
     return StoreItem(

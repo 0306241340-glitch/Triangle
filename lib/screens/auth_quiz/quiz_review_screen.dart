@@ -123,7 +123,7 @@ class _QuizReviewScreenState extends State<QuizReviewScreen> {
                 : ListView.separated(
                     padding: const EdgeInsets.all(16),
                     itemCount: indices.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
                     itemBuilder: (context, pos) =>
                         _buildQuestionCard(indices[pos]),
                   ),
@@ -152,9 +152,7 @@ class _QuizReviewScreenState extends State<QuizReviewScreen> {
     final statusColor = skipped
         ? Colors.grey
         : (isRight ? AppColors.success : Colors.red.shade600);
-    final statusLabel = skipped
-        ? 'Chưa trả lời'
-        : (isRight ? 'Đúng' : 'Sai');
+    final statusLabel = skipped ? 'Chưa trả lời' : (isRight ? 'Đúng' : 'Sai');
 
     return Card(
       elevation: 0,
@@ -183,7 +181,7 @@ class _QuizReviewScreenState extends State<QuizReviewScreen> {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.12),
+                    color: statusColor.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
@@ -200,10 +198,7 @@ class _QuizReviewScreenState extends State<QuizReviewScreen> {
             const SizedBox(height: 8),
             Text(
               q.content,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 10),
             for (var optIdx = 0; optIdx < q.options.length; optIdx++)
@@ -248,13 +243,13 @@ class _QuizReviewScreenState extends State<QuizReviewScreen> {
     Color? iconColor;
 
     if (isCorrectOpt) {
-      bg = AppColors.success.withOpacity(0.1);
+      bg = AppColors.success.withValues(alpha: 0.1);
       border = AppColors.success;
       textColor = AppColors.success;
       trailingIcon = Icons.check_circle;
       iconColor = AppColors.success;
     } else if (isSelectedOpt) {
-      bg = Colors.red.withOpacity(0.08);
+      bg = Colors.red.withValues(alpha: 0.08);
       border = Colors.red.shade400;
       textColor = Colors.red.shade700;
       trailingIcon = Icons.cancel;
