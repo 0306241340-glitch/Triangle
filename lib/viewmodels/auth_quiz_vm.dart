@@ -246,6 +246,7 @@ class QuizPlayViewModel extends ChangeNotifier {
     if (q == null) return 'Không có câu hỏi';
     if (hiddenOptions.containsKey(currentIndex)) {
       return 'Câu này đã dùng 50/50 rồi';
+    }
     if (helpCount('fifty_fifty') <= 0 && userCoins < 30) {
       return 'Không đủ xu (cần 30, còn $userCoins xu)';
     }
