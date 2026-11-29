@@ -61,7 +61,7 @@ file này. Nếu không cấu hình `DATABASE_URL`, backend sẽ dùng SQLite
 ```bash
 cd fastapi
 python -m venv .venv
-.venv\Scripts\activate          # Windows; Linux/macOS: source .venv/bin/activate
+.venv\Scripts\activate         
 pip install -r requirements.txt
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000   # /docs
 ```

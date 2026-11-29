@@ -64,7 +64,7 @@ class HomeViewModel extends ChangeNotifier {
 
   bool isQuizHistoryLoading = false;
   bool isMatchHistoryLoading = false;
-  String? quizHistoryError;
+  String? quizHistoryError;   
   String? matchHistoryError;
   String? historyTopicFilter;
 
