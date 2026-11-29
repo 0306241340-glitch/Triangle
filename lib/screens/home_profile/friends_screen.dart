@@ -21,6 +21,7 @@ class _FriendsScreenState extends State<FriendsScreen>
   late final TabController _boTab;
   final TextEditingController _oTimKiem = TextEditingController();
   final Map<String, Future<PublicProfile?>> _hoSoBan = {};
+  final Set<String> _maLoiMoiDaGui = {};
 
   late Future<void> _hoSoSanSang;
   late Future<List<FriendRequest>> _dsBanBe;
@@ -75,8 +76,16 @@ class _FriendsScreenState extends State<FriendsScreen>
       _hoSoBan.clear();
       _dsBanBe = _dichVuBanBe.loadFriends();
       _loiMoiDaNhan = _dichVuBanBe.loadRequests(laLoiMoiDen: true);
-      _loiMoiDaGui = _dichVuBanBe.loadRequests(laLoiMoiDen: false);
+      _loiMoiDaGui = _taiLoiMoiDaGui();
     });
+  }
+
+  Future<List<FriendRequest>> _taiLoiMoiDaGui() async {
+    final loiMoi = await _dichVuBanBe.loadRequests(laLoiMoiDen: false);
+    _maLoiMoiDaGui
+      ..clear()
+      ..addAll(loiMoi.map((yeuCau) => yeuCau.friendId));
+    return loiMoi;
   }
 
   Future<void> _timBan() async {
@@ -444,7 +453,21 @@ class _FriendsScreenState extends State<FriendsScreen>
             noiDung: 'Không tìm thấy người chơi phù hợp.',
           )
         else
-          ..._ketQuaTimKiem!.map(_theKetQuaTimKiem),
+          FutureBuilder<List<FriendRequest>>(
+            future: _loiMoiDaGui,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return _khungThongBao(
+                  icon: Icons.cloud_off_outlined,
+                  noiDung: 'Không tải được trạng thái lời mời đã gửi.',
+                );
+              }
+              if (!snapshot.hasData) return _dangTai();
+              return Column(
+                children: _ketQuaTimKiem!.map(_theKetQuaTimKiem).toList(),
+              );
+            },
+          ),
       ],
     );
   }
@@ -553,25 +576,37 @@ class _FriendsScreenState extends State<FriendsScreen>
 
   Widget _theKetQuaTimKiem(PublicProfile hoSo) {
     final dangXuLy = _idDangXuLy == hoSo.uid;
+    final daGui = _maLoiMoiDaGui.contains(hoSo.uid);
+    final Widget icon;
+    final String nhanNut;
+
+    if (daGui) {
+      icon = const Icon(Icons.check_circle_outline_rounded, size: 18);
+      nhanNut = 'Đã gửi';
+    } else if (dangXuLy) {
+      icon = const SizedBox(
+        width: 16,
+        height: 16,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
+      nhanNut = 'Đang gửi...';
+    } else {
+      icon = const Icon(Icons.person_add_alt_1_rounded, size: 18);
+      nhanNut = 'Kết bạn';
+    }
+
     return _theHoSo(
       hoSo.uid,
       hoSoCoSan: hoSo,
       tacVu: FilledButton.tonalIcon(
-        onPressed: _idDangXuLy == null
-            ? () => _thucHienTacVu(
-                hoSo.uid,
-                () => _dichVuBanBe.sendRequest(hoSo.uid),
-                thongBao: 'Đã gửi lời mời kết bạn.',
-              )
+        onPressed: _idDangXuLy == null && !daGui
+            ? () => _thucHienTacVu(hoSo.uid, () async {
+                await _dichVuBanBe.sendRequest(hoSo.uid);
+                _maLoiMoiDaGui.add(hoSo.uid);
+              }, thongBao: 'Đã gửi lời mời kết bạn.')
             : null,
-        icon: dangXuLy
-            ? const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.person_add_alt_1_rounded, size: 18),
-        label: const Text('Kết bạn'),
+        icon: icon,
+        label: Text(nhanNut),
       ),
     );
   }

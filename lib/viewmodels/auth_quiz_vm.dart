@@ -108,6 +108,27 @@ class QuizPlayViewModel extends ChangeNotifier {
   /// Đếm số lần đã dùng mỗi loại trợ giúp (toàn bài, không phải từng câu).
   bool usedExtraTime = false; // Thêm thời gian: dùng 1 lần / bài
   Set<int> changedQuestions = {}; // Đổi câu hỏi: mỗi câu chỉ đổi 1 lần
+  String? activeHelp; // Loại trợ giúp đang chờ máy chủ xử lý
+  Map<String, int> correctIndices =
+      {}; // questionId -> chỉ số đáp án đúng (sau khi nộp)
+  Map<String, int> helpInventory = {
+    'fifty_fifty': 0,
+    'change_question': 0,
+    'extra_time': 0,
+  };
+
+  bool get isUsingHelp => activeHelp != null;
+  bool get isSubmitting => _submitting;
+  int helpCount(String helpType) => helpInventory[helpType] ?? 0;
+
+  void _syncHelpInventory(dynamic raw) {
+    if (raw is! Map) return;
+    helpInventory = {
+      'fifty_fifty': (raw['fifty_fifty'] as num?)?.toInt() ?? 0,
+      'change_question': (raw['change_question'] as num?)?.toInt() ?? 0,
+      'extra_time': (raw['extra_time'] as num?)?.toInt() ?? 0,
+    };
+  }
 
   int get total => questions.length;
   Question? get currentQuestion =>
@@ -128,10 +149,13 @@ class QuizPlayViewModel extends ChangeNotifier {
     answers.clear();
     hiddenOptions.clear();
     changedQuestions.clear();
+    correctIndices.clear();
+    helpInventory = {'fifty_fifty': 0, 'change_question': 0, 'extra_time': 0};
     attemptId = null;
     submitted = false;
     submitError = null;
     usedExtraTime = false;
+    activeHelp = null;
     currentIndex = 0;
     remainingSec = 300;
     score = 0;
@@ -159,7 +183,7 @@ class QuizPlayViewModel extends ChangeNotifier {
       if (duration != null && duration > 0) remainingSec = duration;
       final response = await _api.post('/quiz/start', {
         'quizSetId': quizSetId,
-        if (topicId != null) 'topicId': topicId,
+        'topicId': ?topicId,
       });
       final data = response as Map<String, dynamic>;
       attemptId = data['attemptId'] as String?;
@@ -169,6 +193,7 @@ class QuizPlayViewModel extends ChangeNotifier {
       remainingSec = (data['durationSec'] as num?)?.toInt() ?? remainingSec;
       final serverCoins = (data['userCoins'] as num?)?.toInt();
       if (serverCoins != null) userCoins = serverCoins;
+      _syncHelpInventory(data['helpInventory']);
       questions = (data['questions'] as List)
           .map((e) => Question.fromJson(e as Map<String, dynamic>))
           .toList();
@@ -216,11 +241,17 @@ class QuizPlayViewModel extends ChangeNotifier {
 
   /// Trả về chuỗi lỗi nếu yêu cầu trợ giúp thất bại.
   Future<String?> useFiftyFifty() async {
+    if (isUsingHelp) return null;
     final q = currentQuestion;
     if (q == null) return 'Không có câu hỏi';
-    if (hiddenOptions.containsKey(currentIndex))
+    if (hiddenOptions.containsKey(currentIndex)) {
       return 'Câu này đã dùng 50/50 rồi';
-    if (userCoins < 30) return 'Không đủ xu (cần 30, còn $userCoins xu)';
+    }
+    if (helpCount('fifty_fifty') <= 0 && userCoins < 30) {
+      return 'Không đủ xu (cần 30, còn $userCoins xu)';
+    }
+    activeHelp = 'fifty_fifty';
+    notifyListeners();
     try {
       if (attemptId == null) {
         throw StateError('Lượt chơi chưa được lưu trên máy chủ.');
@@ -235,35 +266,72 @@ class QuizPlayViewModel extends ChangeNotifier {
           .toSet();
       hiddenOptions[currentIndex] = hide;
       userCoins = (data['coins'] as num?)?.toInt() ?? userCoins;
-      notifyListeners();
+      _syncHelpInventory(data['helpInventory']);
       return null;
     } catch (error) {
       return error.toString();
+    } finally {
+      activeHelp = null;
+      notifyListeners();
     }
   }
 
-  /// Trợ giúp 2: Thêm thời gian — máy chủ trừ xu và ghi nhận lượt dùng.
+  /// Trợ giúp 2: Thêm thời gian — cập nhật lạc quan ngay trên UI, đồng bộ/hoàn tác theo máy chủ.
   Future<String?> useExtraTime() async {
+    if (isUsingHelp) return null;
     if (usedExtraTime) return 'Đã dùng Thêm thời gian rồi';
-    if (userCoins < 20) return 'Không đủ xu (cần 20, còn $userCoins xu)';
+    final hasItem = helpCount('extra_time') > 0;
+    if (!hasItem && userCoins < 20) {
+      return 'Không đủ xu (cần 20, còn $userCoins xu)';
+    }
+
+    const optimisticAdded = 30;
+    const cost = 20;
+    final prevCoins = userCoins;
+    final prevCount = helpCount('extra_time');
+    remainingSec += optimisticAdded;
+    if (hasItem) {
+      helpInventory['extra_time'] = prevCount - 1;
+    } else {
+      userCoins -= cost;
+    }
+    usedExtraTime = true;
+    activeHelp = 'extra_time';
+    notifyListeners();
+
     try {
       final data = await _useServerHelp('extra_time');
-      remainingSec += (data['addedSeconds'] as num?)?.toInt() ?? 30;
+      final serverAdded =
+          (data['addedSeconds'] as num?)?.toInt() ?? optimisticAdded;
+      if (serverAdded != optimisticAdded) {
+        remainingSec += (serverAdded - optimisticAdded);
+      }
       userCoins = (data['coins'] as num?)?.toInt() ?? userCoins;
-      usedExtraTime = true;
-      notifyListeners();
+      _syncHelpInventory(data['helpInventory']);
       return null;
     } catch (error) {
+      remainingSec = (remainingSec - optimisticAdded).clamp(0, 1 << 30);
+      userCoins = prevCoins;
+      helpInventory['extra_time'] = prevCount;
+      usedExtraTime = false;
       return error.toString();
+    } finally {
+      activeHelp = null;
+      notifyListeners();
     }
   }
 
   /// Trợ giúp 3: Yêu cầu máy chủ thay câu và trừ xu trong cùng giao dịch.
   Future<String?> useChangeQuestion() async {
+    if (isUsingHelp) return null;
     if (changedQuestions.contains(currentIndex)) return 'Câu này đã đổi rồi';
-    if (userCoins < 30) return 'Không đủ xu (cần 30, còn $userCoins xu)';
+    if (helpCount('change_question') <= 0 && userCoins < 30) {
+      return 'Không đủ xu (cần 30, còn $userCoins xu)';
+    }
     final oldQuestion = currentQuestion;
     if (oldQuestion == null) return 'Không có câu hỏi';
+    activeHelp = 'change_question';
+    notifyListeners();
     try {
       final data = await _useServerHelp(
         'change_question',
@@ -291,10 +359,13 @@ class QuizPlayViewModel extends ChangeNotifier {
       changedQuestions.add(currentIndex);
       changedQuestions.add(otherIndex);
       userCoins = (data['coins'] as num?)?.toInt() ?? userCoins;
-      notifyListeners();
+      _syncHelpInventory(data['helpInventory']);
       return null;
     } catch (error) {
       return error.toString();
+    } finally {
+      activeHelp = null;
+      notifyListeners();
     }
   }
 
@@ -318,16 +389,42 @@ class QuizPlayViewModel extends ChangeNotifier {
 
   // ──────────────────────────────────────────────────────────────────
 
+  Future<String?> reportQuestion({
+    required String questionId,
+    required String issueType,
+    required String description,
+    String answerText = '',
+  }) async {
+    try {
+      final currentAttemptId = attemptId;
+      if (currentAttemptId == null) {
+        throw StateError('Lượt chơi chưa được lưu trên máy chủ.');
+      }
+
+      await _api.post('/quiz/report', {
+        'attemptId': currentAttemptId,
+        'questionId': questionId,
+        'issueType': issueType,
+        'answerText': answerText,
+        'description': description,
+      }, timeout: const Duration(seconds: 15));
+      return null;
+    } catch (error) {
+      return error.toString();
+    }
+  }
+
   Future<void> submit() async {
     if (submitted || _submitting || attemptId == null) return;
     _submitting = true;
     _timer?.cancel();
     submitError = null;
+    notifyListeners();
     final elapsed = _initialDuration - remainingSec;
     final timeTakenSec = elapsed < 0 ? 0 : elapsed;
     try {
       final currentUser = FirebaseAuth.instance.currentUser;
-      final token = await currentUser?.getIdToken(true);
+      final token = await currentUser?.getIdToken();
       if (token == null || token.isEmpty) {
         throw StateError('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.');
       }
@@ -350,14 +447,21 @@ class QuizPlayViewModel extends ChangeNotifier {
       userCoins = (data['userCoins'] as num?)?.toInt() ?? userCoins;
       skippedCount =
           total - ((data['answeredCount'] as num?)?.toInt() ?? answers.length);
+      final rawCorrect = data['correctIndices'];
+      if (rawCorrect is Map) {
+        correctIndices = {
+          for (final e in rawCorrect.entries)
+            e.key.toString(): (e.value as num).toInt(),
+        };
+      }
       submitted = true;
     } catch (error) {
       submitError = error.toString();
       if (remainingSec > 0) _startTimer();
     } finally {
       _submitting = false;
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   @override

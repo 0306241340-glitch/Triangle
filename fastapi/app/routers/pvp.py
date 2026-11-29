@@ -25,8 +25,19 @@ router = APIRouter()
 QUESTION_COUNT = 10
 QUESTION_SECONDS = 15
 QUESTION_POINTS = 10
+ANSWER_REVEAL_SECONDS = 2
 ROOM_INACTIVITY_TIMEOUT = timedelta(minutes=2)
 ACTIVE_ROOM_STATUSES = ("waiting", "playing")
+
+
+def _utc_naive(value: datetime) -> datetime:
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def _now_utc_naive() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _new_room_questions(db: Session) -> list[dict]:
@@ -64,8 +75,9 @@ def _expire_stale_room(db: Session, room: Room, now: datetime) -> bool:
     )
     if room.status not in ACTIVE_ROOM_STATUSES:
         return False
-    if last_activity is not None and last_activity.tzinfo is not None:
-        last_activity = last_activity.astimezone(timezone.utc).replace(tzinfo=None)
+    if last_activity is not None:
+        last_activity = _utc_naive(last_activity)
+    now = _utc_naive(now)
     if (
         last_activity is not None
         and now - last_activity < ROOM_INACTIVITY_TIMEOUT
@@ -94,7 +106,7 @@ def _active_room(db: Session, uid: str) -> Room | None:
         .with_for_update(skip_locked=True)
         .first()
     )
-    if room is not None and _expire_stale_room(db, room, datetime.utcnow()):
+    if room is not None and _expire_stale_room(db, room, _now_utc_naive()):
         return None
     return room
 
@@ -108,7 +120,7 @@ def cleanup_expired_rooms() -> None:
             .with_for_update(skip_locked=True)
             .all()
         )
-        now = datetime.utcnow()
+        now = _now_utc_naive()
         for room in rooms:
             _expire_stale_room(db, room, now)
     finally:
@@ -181,38 +193,64 @@ def _advance_room(room: Room, history: MatchHistory, now: datetime) -> None:
 def _advance_if_due(room: Room, history: MatchHistory | None, now: datetime) -> None:
     if room.status != "playing" or room.question_start_time is None or history is None:
         return
-    question = room.question_ids[room.current_question_index]
+    now = _utc_naive(now)
+    question_ids = copy.deepcopy(room.question_ids)
+    question = question_ids[room.current_question_index]
     answers = question.get("answers", {})
     both_answered = room.host_id in answers and room.guest_id in answers
-    timed_out = now >= room.question_start_time + timedelta(seconds=QUESTION_SECONDS)
+    reveal_started_at = question.get("revealStartedAt")
+    if reveal_started_at is not None:
+        reveal_started_at = _utc_naive(datetime.fromisoformat(reveal_started_at))
+        if now - reveal_started_at >= timedelta(seconds=ANSWER_REVEAL_SECONDS):
+            _advance_room(room, history, now)
+        return
+
+    question_start_time = _utc_naive(room.question_start_time)
+    timed_out = now >= question_start_time + timedelta(seconds=QUESTION_SECONDS)
     if both_answered or timed_out:
-        _advance_room(room, history, now)
+        question["revealStartedAt"] = now.isoformat()
+        room.question_ids = question_ids
 
 
 def _room_payload(db: Session, room: Room, uid: str) -> dict:
-    host = db.query(User).filter(User.uid == room.host_id).first()
-    guest = db.query(User).filter(User.uid == room.guest_id).first()
+    player_ids = [room.host_id]
+    if room.guest_id is not None:
+        player_ids.append(room.guest_id)
+    player_names = {
+        player_id: display_name
+        for player_id, display_name in db.query(
+            User.uid, User.display_name
+        ).filter(User.uid.in_(player_ids)).all()
+    }
+    question_start_time = (
+        _utc_naive(room.question_start_time).replace(tzinfo=timezone.utc).isoformat()
+        if room.question_start_time is not None
+        else None
+    )
     payload = {
         "id": room.id,
         "status": room.status,
         "hostId": room.host_id,
         "guestId": room.guest_id,
-        "hostName": host.display_name if host else "Người chơi",
-        "guestName": guest.display_name if guest else "Người chơi",
+        "hostName": player_names.get(room.host_id) or "Người chơi",
+        "guestName": (
+            player_names.get(room.guest_id) or "Người chơi"
+            if room.guest_id is not None
+            else "Người chơi"
+        ),
         "hostScore": room.host_score or 0,
         "guestScore": room.guest_score or 0,
         "questionIndex": room.current_question_index,
         "questionCount": len(room.question_ids or []),
         "questionSeconds": QUESTION_SECONDS,
-        "questionStartTime": (
-            room.question_start_time.replace(tzinfo=timezone.utc).isoformat()
-            if room.question_start_time else None
-        ),
+        "questionStartTime": question_start_time,
     }
     if room.status == "playing" and room.current_question_index < len(room.question_ids):
         question = room.question_ids[room.current_question_index]
         answers = question.get("answers", {})
         opponent_id = room.guest_id if uid == room.host_id else room.host_id
+        my_answer = answers.get(uid, {})
+        answer_revealed = question.get("revealStartedAt") is not None
         payload.update({
             "question": {
                 "id": question["id"],
@@ -221,7 +259,11 @@ def _room_payload(db: Session, room: Room, uid: str) -> dict:
             },
             "myAnswered": uid in answers,
             "opponentAnswered": opponent_id in answers,
+            "mySelectedIndex": my_answer.get("selectedIndex"),
+            "answerRevealed": answer_revealed,
         })
+        if answer_revealed:
+            payload["correctIndex"] = question["correctIndex"]
     elif room.status == "finished":
         payload["winnerId"] = room.match_history.winner_id if room.match_history else None
     return payload
@@ -238,6 +280,7 @@ def _publish_room(db: Session, room: Room) -> None:
         answers = question.get("answers", {})
     payload.pop("myAnswered", None)
     payload.pop("opponentAnswered", None)
+    payload.pop("mySelectedIndex", None)
     payload["answeredUids"] = list(answers.keys())
 
     created_at = room.created_at
@@ -261,9 +304,21 @@ def _require_player(room: Room, uid: str) -> None:
         raise ApiError(403, "FORBIDDEN", "Bạn không tham gia trận đấu này.")
 
 
+def _match_result(winner_id: str | None, user_id: str) -> str:
+    if winner_id is None:
+        return "draw"
+    return "win" if winner_id == user_id else "loss"
+
+
 @router.post("/queue")
 def join_queue(user: CurrentUser = Depends(get_current_user),
                db: Session = Depends(get_db)):
+    account = (
+        db.query(User).filter(User.uid == user.uid).with_for_update().first()
+    )
+    if account is None:
+        raise ApiError(404, "NOT_FOUND", "Không tìm thấy hồ sơ người chơi.")
+
     active_room = _active_room(db, user.uid)
     if active_room is not None:
         if active_room.status == "waiting":
@@ -275,24 +330,20 @@ def join_queue(user: CurrentUser = Depends(get_current_user),
             )
         return ok({"status": active_room.status, "roomId": active_room.id})
 
-    waiting = (
+    entry = (
         db.query(MatchQueue)
-        .filter(MatchQueue.user_id == user.uid, MatchQueue.status == "waiting")
+        .filter(MatchQueue.user_id == user.uid)
+        .with_for_update()
         .first()
     )
-    if waiting is not None:
+    if entry is not None and entry.status == "waiting":
         publish_queue_state(
             user.uid,
             "waiting",
-            queue_id=waiting.id,
+            queue_id=entry.id,
         )
-        return ok({"status": "waiting", "queueId": waiting.id})
+        return ok({"status": "waiting", "queueId": entry.id})
 
-    account = (
-        db.query(User).filter(User.uid == user.uid).with_for_update().first()
-    )
-    if account is None:
-        raise ApiError(404, "NOT_FOUND", "Không tìm thấy hồ sơ người chơi.")
     candidate = (
         db.query(MatchQueue)
         .filter(
@@ -307,12 +358,13 @@ def join_queue(user: CurrentUser = Depends(get_current_user),
         .first()
     )
 
-    entry = MatchQueue(
-        user_id=user.uid,
-        score=account.score or 0,
-        status="matched" if candidate else "waiting",
-    )
-    db.add(entry)
+    if entry is None:
+        entry = MatchQueue(user_id=user.uid)
+        db.add(entry)
+    entry.score = account.score or 0
+    entry.status = "matched" if candidate else "waiting"
+    entry.joined_at = _now_utc_naive()
+
     if candidate is None:
         db.commit()
         publish_queue_state(
@@ -329,7 +381,7 @@ def join_queue(user: CurrentUser = Depends(get_current_user),
         status="playing",
         question_ids=_new_room_questions(db),
         current_question_index=0,
-        question_start_time=datetime.utcnow(),
+        question_start_time=_now_utc_naive(),
         host_score=0,
         guest_score=0,
     )
@@ -440,23 +492,23 @@ def invitations(user: CurrentUser = Depends(get_current_user),
         .order_by(Notification.created_at.desc())
         .all()
     )
-    active_rows = [
-        row for row in rows
-        if not _expire_stale_room(db, row[1], datetime.utcnow())
-    ]
-    return ok([
-        {
+    active_invitations = []
+    for notification, room, host in rows:
+        if _expire_stale_room(db, room, _now_utc_naive()):
+            continue
+        active_invitations.append({
             "roomId": room.id,
             "notificationId": notification.id,
             "hostId": host.uid,
             "hostName": host.display_name or "Người chơi",
             "createdAt": (
-                notification.created_at.replace(tzinfo=timezone.utc).isoformat()
+                _utc_naive(notification.created_at)
+                .replace(tzinfo=timezone.utc)
+                .isoformat()
                 if notification.created_at else None
             ),
-        }
-        for notification, room, host in active_rows
-    ])
+        })
+    return ok(active_invitations)
 
 
 @router.post("/rooms/{room_id}/accept")
@@ -467,12 +519,12 @@ def accept_invite(room_id: str, user: CurrentUser = Depends(get_current_user),
         raise ApiError(404, "NOT_FOUND", "Không tìm thấy lời mời.")
     if room.guest_id != user.uid:
         raise ApiError(403, "FORBIDDEN", "Bạn không thể nhận lời mời này.")
-    if _expire_stale_room(db, room, datetime.utcnow()):
+    if _expire_stale_room(db, room, _now_utc_naive()):
         return ok({"roomId": room.id, "status": room.status})
     if room.status != "waiting":
         raise ApiError(403, "FORBIDDEN", "Bạn không thể nhận lời mời này.")
     room.status = "playing"
-    room.question_start_time = datetime.utcnow()
+    room.question_start_time = _now_utc_naive()
     _create_history(db, room)
     db.query(Notification).filter(
         Notification.user_id == user.uid,
@@ -492,7 +544,7 @@ def decline_invite(room_id: str, user: CurrentUser = Depends(get_current_user),
         raise ApiError(404, "NOT_FOUND", "Không tìm thấy lời mời.")
     if room.guest_id != user.uid:
         raise ApiError(403, "FORBIDDEN", "Bạn không thể từ chối lời mời này.")
-    if _expire_stale_room(db, room, datetime.utcnow()):
+    if _expire_stale_room(db, room, _now_utc_naive()):
         return ok({"roomId": room.id, "status": room.status})
     if room.status != "waiting":
         raise ApiError(403, "FORBIDDEN", "Bạn không thể từ chối lời mời này.")
@@ -536,10 +588,42 @@ def get_room(room_id: str, user: CurrentUser = Depends(get_current_user),
     if room is None:
         raise ApiError(404, "NOT_FOUND", "Không tìm thấy phòng đấu.")
     _require_player(room, user.uid)
-    if _expire_stale_room(db, room, datetime.utcnow()):
+    if _expire_stale_room(db, room, _now_utc_naive()):
         return ok(_room_payload(db, room, user.uid))
     history = db.query(MatchHistory).filter(MatchHistory.room_id == room.id).first()
-    _advance_if_due(room, history, datetime.utcnow())
+    _advance_if_due(room, history, _now_utc_naive())
+    db.commit()
+    _publish_room(db, room)
+    return ok(_room_payload(db, room, user.uid))
+
+
+@router.post("/rooms/{room_id}/forfeit")
+def forfeit_match(room_id: str, user: CurrentUser = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    room = db.query(Room).filter(Room.id == room_id).with_for_update().first()
+    if room is None:
+        raise ApiError(404, "NOT_FOUND", "Không tìm thấy phòng đấu.")
+    _require_player(room, user.uid)
+    if room.status in ("finished", "cancelled"):
+        return ok(_room_payload(db, room, user.uid))
+    if room.status != "playing":
+        raise ApiError(409, "CONFLICT", "Trận đấu chưa bắt đầu.")
+
+    history = db.query(MatchHistory).filter(
+        MatchHistory.room_id == room.id
+    ).first()
+    if history is None:
+        raise ApiError(409, "CONFLICT", "Không tìm thấy kết quả trận đấu.")
+
+    if room.current_question_index < len(room.question_ids or []):
+        _sync_history_question(history, room, room.current_question_index)
+    room.status = "finished"
+    room.question_start_time = None
+    history.score1 = room.host_score or 0
+    history.score2 = room.guest_score or 0
+    history.winner_id = (
+        room.guest_id if user.uid == room.host_id else room.host_id
+    )
     db.commit()
     _publish_room(db, room)
     return ok(_room_payload(db, room, user.uid))
@@ -553,18 +637,26 @@ def submit_answer(room_id: str, body: PvpAnswerIn,
     if room is None:
         raise ApiError(404, "NOT_FOUND", "Không tìm thấy phòng đấu.")
     _require_player(room, user.uid)
-    if _expire_stale_room(db, room, datetime.utcnow()):
+    if _expire_stale_room(db, room, _now_utc_naive()):
         return ok(_room_payload(db, room, user.uid))
     history = db.query(MatchHistory).filter(MatchHistory.room_id == room.id).first()
-    now = datetime.utcnow()
+    now = _now_utc_naive()
     _advance_if_due(room, history, now)
     if room.status != "playing":
-        raise ApiError(409, "CONFLICT", "Trận đấu này đã kết thúc.")
+        db.commit()
+        _publish_room(db, room)
+        return ok(_room_payload(db, room, user.uid))
     if body.questionIndex != room.current_question_index:
+        db.commit()
+        _publish_room(db, room)
         raise ApiError(409, "CONFLICT", "Câu hỏi đã chuyển, hãy tải lại trận đấu.")
 
     question_ids = copy.deepcopy(room.question_ids)
     question = question_ids[room.current_question_index]
+    if question.get("revealStartedAt") is not None:
+        db.commit()
+        _publish_room(db, room)
+        return ok(_room_payload(db, room, user.uid))
     if body.selectedIndex >= len(question["options"]):
         raise ApiError(400, "VALIDATION", "Lựa chọn không hợp lệ.")
     answers = dict(question.get("answers", {}))
@@ -610,8 +702,8 @@ def match_history(page: int = Query(default=1, ge=1),
         .all()
     )
     opponent_ids = {
-        row.player2_id if row.player1_id == user.uid else row.player1_id
-        for row in rows
+        match.player2_id if match.player1_id == user.uid else match.player1_id
+        for match in rows
     }
     users = {
         account.uid: account.display_name
@@ -619,21 +711,25 @@ def match_history(page: int = Query(default=1, ge=1),
     } if opponent_ids else {}
     return ok([
         {
-            "id": row.id,
+            "id": match.id,
             "opponentName": users.get(
-                row.player2_id if row.player1_id == user.uid else row.player1_id,
+                match.player2_id
+                if match.player1_id == user.uid
+                else match.player1_id,
                 "Người chơi",
             ),
-            "myScore": row.score1 if row.player1_id == user.uid else row.score2,
-            "opponentScore": row.score2 if row.player1_id == user.uid else row.score1,
-            "result": (
-                "draw" if row.winner_id is None
-                else "win" if row.winner_id == user.uid
-                else "loss"
+            "myScore": (
+                match.score1 if match.player1_id == user.uid else match.score2
             ),
-            "createdAt": row.created_at.isoformat() if row.created_at else None,
+            "opponentScore": (
+                match.score2 if match.player1_id == user.uid else match.score1
+            ),
+            "result": _match_result(match.winner_id, user.uid),
+            "createdAt": (
+                match.created_at.isoformat() if match.created_at else None
+            ),
         }
-        for row in rows
+        for match in rows
     ])
 
 
@@ -667,10 +763,10 @@ def match_history_detail(history_id: str,
         if isinstance(question, dict)
     }
     details = []
+    my_player = "host" if is_player1 else "guest"
+    opponent_player = "guest" if is_player1 else "host"
     for detail in history.details or []:
         question = questions.get(detail.get("questionId"), {})
-        my_player = "host" if is_player1 else "guest"
-        opponent_player = "guest" if is_player1 else "host"
         details.append({
             "questionId": detail.get("questionId", ""),
             "content": question.get("content", ""),
@@ -687,11 +783,7 @@ def match_history_detail(history_id: str,
         "opponentName": opponent.display_name if opponent else "Người chơi",
         "myScore": history.score1 if is_player1 else history.score2,
         "opponentScore": history.score2 if is_player1 else history.score1,
-        "result": (
-            "draw" if history.winner_id is None
-            else "win" if history.winner_id == user.uid
-            else "loss"
-        ),
+        "result": _match_result(history.winner_id, user.uid),
         "createdAt": history.created_at.isoformat() if history.created_at else None,
         "details": details,
     })

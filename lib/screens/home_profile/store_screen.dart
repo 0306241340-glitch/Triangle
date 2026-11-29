@@ -33,13 +33,6 @@ class _StoreScreenState extends State<StoreScreen> {
   bool _mayChuSanSang = false;
   bool _dangTai = false;
 
-  static const _cacLoaiVatPham = {
-    'all': 'Tất cả',
-    'help': 'Trợ giúp',
-    'frame': 'Khung avatar',
-    'title': 'Danh hiệu',
-  };
-
   @override
   void initState() {
     super.initState();
@@ -144,11 +137,7 @@ class _StoreScreenState extends State<StoreScreen> {
           .showSnackBar(SnackBar(content: Text('Đã mua ${vatPham.name}.')));
     } catch (loi) {
       if (!mounted) return;
-      final mayChuLoi =
-          loi is SocketException ||
-          loi is HttpException ||
-          loi is ApiException &&
-              (loi.statusCode == 404 || loi.statusCode >= 500);
+      final mayChuLoi = _laLoiMayChu(loi);
       if (mayChuLoi) {
         setState(() {
           _mayChuSanSang = false;
@@ -169,6 +158,12 @@ class _StoreScreenState extends State<StoreScreen> {
     }
   }
 
+  bool _laLoiMayChu(Object loi) {
+    return loi is SocketException ||
+        loi is HttpException ||
+        loi is ApiException && (loi.statusCode == 404 || loi.statusCode >= 500);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -180,12 +175,7 @@ class _StoreScreenState extends State<StoreScreen> {
 
   Widget _danhSachVatPham(StoreCatalog danhMuc) {
     final danhSachVatPham = danhMuc.items
-        .where(
-          (vatPham) =>
-              _loaiDangChon == 'all' ||
-              vatPham.type == _loaiDangChon ||
-              (_loaiDangChon == 'help' && vatPham.type == 'lifeline'),
-        )
+        .where((vatPham) => vatPham.matchesCategory(_loaiDangChon))
         .toList();
 
     return RefreshIndicator(
@@ -209,7 +199,7 @@ class _StoreScreenState extends State<StoreScreen> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: _cacLoaiVatPham.entries.map((luaChon) {
+              children: StoreItem.categoryLabels.entries.map((luaChon) {
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: ChoiceChip(

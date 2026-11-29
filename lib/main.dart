@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import 'core/api_client.dart';
+import 'core/app_constants.dart';
 import 'core/app_theme.dart';
 import 'firebase_options.dart';
 import 'screens/auth_quiz/login_screen.dart';
@@ -28,7 +29,7 @@ class QuizApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Đố Vui AI Thưởng',
+      title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       home: const SplashScreen(),

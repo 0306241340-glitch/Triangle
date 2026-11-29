@@ -352,13 +352,20 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
   Widget _questionBankCard(Question question) {
     return Card(
       child: ExpansionTile(
-        title: Text(question.content, maxLines: 2, overflow: TextOverflow.ellipsis),
+        title: Text(
+          question.content,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
         subtitle: Text(
           '${question.levelLabel} • ${question.isActive ? 'Đang sử dụng' : 'Đã ẩn'}',
         ),
         trailing: _popupMenu([
           _menuAction('edit', 'Sửa'),
-          _menuAction('toggle', question.isActive ? 'Ẩn câu hỏi' : 'Hiện câu hỏi'),
+          _menuAction(
+            'toggle',
+            question.isActive ? 'Ẩn câu hỏi' : 'Hiện câu hỏi',
+          ),
           _menuAction('delete', 'Xóa'),
         ], (action) => _questionAction(question, action)),
         children: [
@@ -511,9 +518,8 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
               prefixIcon: const Icon(Icons.search),
               suffixIcon: IconButton(
                 icon: const Icon(Icons.arrow_forward),
-                onPressed: () => _vm.loadUsers(
-                  search: _userSearchController.text.trim(),
-                ),
+                onPressed: () =>
+                    _vm.loadUsers(search: _userSearchController.text.trim()),
               ),
               isDense: true,
             ),
@@ -712,10 +718,13 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
       quizSet: existing,
     );
     if (body == null) return;
-    await _runMutation(() async {
-      await _vm.saveQuizSet(existing?.id, body);
-      await _vm.loadQuizSets();
-    }, successMessage: existing == null ? 'Đã tạo bộ đề.' : 'Đã cập nhật bộ đề.');
+    await _runMutation(
+      () async {
+        await _vm.saveQuizSet(existing?.id, body);
+        await _vm.loadQuizSets();
+      },
+      successMessage: existing == null ? 'Đã tạo bộ đề.' : 'Đã cập nhật bộ đề.',
+    );
   }
 
   Future<void> _quizSetAction(QuizSet quizSet, String action) async {
@@ -738,18 +747,23 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
     }
     if (action == 'delete' &&
         await _confirm('Xóa bộ đề?', 'Thao tác này không thể hoàn tác.')) {
-      await _runMutation(() => _vm.deleteQuizSet(quizSet.id),
-          successMessage: 'Đã xóa bộ đề.');
+      await _runMutation(
+        () => _vm.deleteQuizSet(quizSet.id),
+        successMessage: 'Đã xóa bộ đề.',
+      );
     }
   }
 
   Future<void> _editTopic([Topic? topic]) async {
     final body = await showTopicEditor(context, topic: topic);
     if (body == null) return;
-    await _runMutation(() async {
-      await _vm.saveTopic(topic?.id, body);
-      await _vm.loadTopics();
-    }, successMessage: topic == null ? 'Đã tạo chủ đề.' : 'Đã cập nhật chủ đề.');
+    await _runMutation(
+      () async {
+        await _vm.saveTopic(topic?.id, body);
+        await _vm.loadTopics();
+      },
+      successMessage: topic == null ? 'Đã tạo chủ đề.' : 'Đã cập nhật chủ đề.',
+    );
   }
 
   Future<void> _topicAction(Topic topic, String action) async {
@@ -771,8 +785,10 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
           'Xóa chủ đề?',
           'Không thể xóa chủ đề đang có bộ đề hoặc câu hỏi.',
         )) {
-      await _runMutation(() => _vm.deleteTopic(topic.id),
-          successMessage: 'Đã xóa chủ đề.');
+      await _runMutation(
+        () => _vm.deleteTopic(topic.id),
+        successMessage: 'Đã xóa chủ đề.',
+      );
     }
   }
 
@@ -793,10 +809,15 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
       initialTopicId: initialTopicId,
     );
     if (body == null) return;
-    await _runMutation(() async {
-      await _vm.saveQuestion(question?.id, body);
-      await _loadQuestionBank();
-    }, successMessage: question == null ? 'Đã tạo câu hỏi.' : 'Đã cập nhật câu hỏi.');
+    await _runMutation(
+      () async {
+        await _vm.saveQuestion(question?.id, body);
+        await _loadQuestionBank();
+      },
+      successMessage: question == null
+          ? 'Đã tạo câu hỏi.'
+          : 'Đã cập nhật câu hỏi.',
+    );
   }
 
   Future<void> _questionAction(Question question, String action) async {
@@ -830,10 +851,15 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
   Future<void> _editItem([ItemModel? item]) async {
     final body = await showItemEditor(context, item: item);
     if (body == null) return;
-    await _runMutation(() async {
-      await _vm.saveItem(item?.id, body);
-      await _vm.loadItems();
-    }, successMessage: item == null ? 'Đã tạo vật phẩm.' : 'Đã cập nhật vật phẩm.');
+    await _runMutation(
+      () async {
+        await _vm.saveItem(item?.id, body);
+        await _vm.loadItems();
+      },
+      successMessage: item == null
+          ? 'Đã tạo vật phẩm.'
+          : 'Đã cập nhật vật phẩm.',
+    );
   }
 
   Future<void> _itemAction(ItemModel item, String action) async {
@@ -853,8 +879,10 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
     }
     if (action == 'delete' &&
         await _confirm('Xóa vật phẩm?', 'Thao tác này không thể hoàn tác.')) {
-      await _runMutation(() => _vm.deleteItem(item.id),
-          successMessage: 'Đã xóa vật phẩm.');
+      await _runMutation(
+        () => _vm.deleteItem(item.id),
+        successMessage: 'Đã xóa vật phẩm.',
+      );
     }
   }
 
@@ -937,9 +965,8 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Widget _buildStatsTab() {

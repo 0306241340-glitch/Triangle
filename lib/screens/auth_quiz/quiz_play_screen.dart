@@ -1,8 +1,178 @@
 import 'package:flutter/material.dart';
 
 import '../../core/app_theme.dart';
+import '../../models/question_model.dart';
 import '../../models/quiz_set_model.dart';
 import '../../viewmodels/auth_quiz_vm.dart';
+import 'quiz_review_screen.dart';
+
+typedef _SubmitQuestionReport = Future<String?> Function(
+  String issueType,
+  String description,
+  String answerText,
+);
+
+class _QuestionReportDialog extends StatefulWidget {
+  const _QuestionReportDialog({required this.question, required this.onSubmit});
+
+  final Question question;
+  final _SubmitQuestionReport onSubmit;
+
+  @override
+  State<_QuestionReportDialog> createState() => _QuestionReportDialogState();
+}
+
+class _QuestionReportDialogState extends State<_QuestionReportDialog> {
+  final _descriptionController = TextEditingController();
+  String _issueType = 'question';
+  int? _answerIndex;
+  String? _validationError;
+  bool _isSending = false;
+
+  @override
+  void dispose() {
+    _descriptionController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final description = _descriptionController.text.trim();
+    if (description.length < 5) {
+      setState(() => _validationError = 'Mô tả cần ít nhất 5 ký tự.');
+      return;
+    }
+    if (_issueType == 'answer' && _answerIndex == null) {
+      setState(() => _validationError = 'Hãy chọn đáp án cần báo lỗi.');
+      return;
+    }
+
+    setState(() {
+      _isSending = true;
+      _validationError = null;
+    });
+    final answerText = _answerIndex == null
+        ? ''
+        : widget.question.options[_answerIndex!];
+    final error = await widget.onSubmit(_issueType, description, answerText);
+    if (!mounted) return;
+    if (error != null) {
+      setState(() {
+        _isSending = false;
+        _validationError = 'Gửi báo lỗi thất bại: $error';
+      });
+      return;
+    }
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Báo lỗi câu hỏi/đáp án'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Bạn muốn báo lỗi phần nào?'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('Câu hỏi'),
+                  selected: _issueType == 'question',
+                  onSelected: (_) => setState(() {
+                    _issueType = 'question';
+                    _validationError = null;
+                  }),
+                ),
+                ChoiceChip(
+                  label: const Text('Đáp án'),
+                  selected: _issueType == 'answer',
+                  onSelected: (_) => setState(() {
+                    _issueType = 'answer';
+                    _validationError = null;
+                  }),
+                ),
+              ],
+            ),
+            if (_issueType == 'answer') ...[
+              const SizedBox(height: 8),
+              DropdownButtonFormField<int>(
+                initialValue: _answerIndex,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Đáp án cần báo lỗi',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  for (
+                    var index = 0;
+                    index < widget.question.options.length;
+                    index++
+                  )
+                    DropdownMenuItem(
+                      value: index,
+                      child: Text(
+                        '${String.fromCharCode(65 + index)}. ${widget.question.options[index]}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (value) => setState(() {
+                  _answerIndex = value;
+                  _validationError = null;
+                }),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _descriptionController,
+              maxLength: 1000,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Mô tả lỗi',
+                hintText: 'Cho biết câu hỏi hoặc đáp án sai ở đâu',
+                border: OutlineInputBorder(),
+                alignLabelWithHint: true,
+              ),
+            ),
+            if (_validationError != null)
+              Text(
+                _validationError!,
+                style: const TextStyle(color: AppColors.error),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Hủy'),
+        ),
+        FilledButton(
+          onPressed: _isSending ? null : _submit,
+          child: _isSending
+              ? const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 8),
+                    Text('Đang gửi...'),
+                  ],
+                )
+              : const Text('Gửi báo lỗi'),
+        ),
+      ],
+    );
+  }
+}
 
 class QuizPlayScreen extends StatefulWidget {
   const QuizPlayScreen({super.key, required this.quizSet});
@@ -30,6 +200,25 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
     if (err != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
     }
+  }
+
+  Future<void> _reportQuestion(Question question) async {
+    final didReport = await showDialog<bool>(
+      context: context,
+      builder: (_) => _QuestionReportDialog(
+        question: question,
+        onSubmit: (issueType, description, answerText) => _vm.reportQuestion(
+          questionId: question.id,
+          issueType: issueType,
+          description: description,
+          answerText: answerText,
+        ),
+      ),
+    );
+    if (didReport != true || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Đã gửi báo lỗi. Cảm ơn bạn!')),
+    );
   }
 
   // ──── Dialog kết quả ────
@@ -120,9 +309,17 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
           TextButton(
             onPressed: () {
               Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Màn Xem lại S09 — Ngọc đang làm'),
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => QuizReviewScreen(
+                    quizTitle: widget.quizSet.title,
+                    questions: _vm.questions,
+                    answers: Map<int, int>.from(_vm.answers),
+                    correctIndices: Map<String, int>.from(_vm.correctIndices),
+                    score: _vm.score,
+                    correctCount: _vm.correctCount,
+                  ),
                 ),
               );
             },
@@ -220,7 +417,7 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                 margin: const EdgeInsets.only(right: 6, top: 8, bottom: 8),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: AppColors.accent.withOpacity(0.2),
+                  color: AppColors.accent.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Row(
@@ -247,8 +444,8 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                 ),
                 decoration: BoxDecoration(
                   color: isUrgent
-                      ? AppColors.error.withOpacity(0.2)
-                      : Colors.white.withOpacity(0.15),
+                      ? AppColors.error.withValues(alpha: 0.2)
+                      : Colors.white.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: isUrgent ? AppColors.error : Colors.white30,
@@ -319,7 +516,7 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                           ),
                           decoration: BoxDecoration(
                             color: AppColors.levelColor(q.level)
-                                .withOpacity(0.12),
+                                .withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -372,6 +569,14 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                             ),
                           ),
                         ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () => _reportQuestion(q),
+                            icon: const Icon(Icons.flag_outlined, size: 18),
+                            label: const Text('Báo lỗi câu hỏi/đáp án'),
+                          ),
+                        ),
                         const SizedBox(height: 16),
                         // ── 4 phương án trả lời ──
                         ...List.generate(q.options.length, (i) {
@@ -386,7 +591,9 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                               child: OutlinedButton(
                                 style: OutlinedButton.styleFrom(
                                   backgroundColor: isChosen
-                                      ? AppColors.primary.withOpacity(0.08)
+                                      ? AppColors.primary.withValues(
+                                          alpha: 0.08,
+                                        )
                                       : Colors.white,
                                   side: BorderSide(
                                     color: isChosen
@@ -440,7 +647,7 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                       border: Border.all(color: const Color(0xFFE2E8F0)),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.03),
+                          color: Colors.black.withValues(alpha: 0.03),
                           blurRadius: 6,
                           offset: const Offset(0, 2),
                         ),
@@ -457,7 +664,10 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                           icon: Icons.filter_2,
                           label: '50/50',
                           cost: 30,
+                          inventoryCount: _vm.helpCount('fifty_fifty'),
                           used: _vm.hiddenOptions.containsKey(_vm.currentIndex),
+                          loading: _vm.activeHelp == 'fifty_fifty',
+                          disabled: _vm.isUsingHelp,
                           onTap: () =>
                               _useHelp(() async => _vm.useFiftyFifty()),
                         ),
@@ -466,7 +676,10 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                           icon: Icons.swap_horiz,
                           label: 'Đổi câu',
                           cost: 30,
+                          inventoryCount: _vm.helpCount('change_question'),
                           used: _vm.changedQuestions.contains(_vm.currentIndex),
+                          loading: _vm.activeHelp == 'change_question',
+                          disabled: _vm.isUsingHelp,
                           onTap: () =>
                               _useHelp(() async => _vm.useChangeQuestion()),
                         ),
@@ -475,7 +688,10 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                           icon: Icons.more_time,
                           label: '+30s',
                           cost: 20,
+                          inventoryCount: _vm.helpCount('extra_time'),
                           used: _vm.usedExtraTime,
+                          loading: _vm.activeHelp == 'extra_time',
+                          disabled: _vm.isUsingHelp,
                           onTap: () => _useHelp(() async => _vm.useExtraTime()),
                         ),
                       ],
@@ -509,9 +725,25 @@ class _QuizPlayScreenState extends State<QuizPlayScreen> {
                           padding: EdgeInsets.zero,
                         ),
                         onPressed: _vm.isLast
-                            ? () => _vm.submit()
+                            ? (_vm.isSubmitting ? null : () => _vm.submit())
                             : () => _vm.goTo(_vm.currentIndex + 1),
-                        child: Text(_vm.isLast ? 'Nộp bài' : 'Sau →'),
+                        child: _vm.isLast && _vm.isSubmitting
+                            ? const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text('Đang nộp...'),
+                                ],
+                              )
+                            : Text(_vm.isLast ? 'Nộp bài' : 'Sau →'),
                       ),
                     ),
                   ],
@@ -533,38 +765,50 @@ class _HelpButton extends StatelessWidget {
     required this.cost,
     required this.used,
     required this.onTap,
+    this.inventoryCount = 0,
+    this.loading = false,
+    this.disabled = false,
   });
 
   final IconData icon;
   final String label;
   final int cost;
+  final int inventoryCount;
   final bool used;
+  final bool loading;
+  final bool disabled;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final color = used ? Colors.grey : AppColors.accent;
+    final hasItem = !used && inventoryCount > 0;
+    final color = used
+        ? Colors.grey
+        : (hasItem ? AppColors.success : AppColors.accent);
     return InkWell(
-      onTap: used ? null : onTap,
+      onTap: (used || disabled) ? null : onTap,
       borderRadius: BorderRadius.circular(20),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: used
-              ? Colors.grey.shade100
-              : AppColors.accent.withOpacity(0.08),
+          color: used ? Colors.grey.shade100 : color.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: used
-                ? Colors.grey.shade300
-                : AppColors.accent.withOpacity(0.4),
+            color: used ? Colors.grey.shade300 : color.withValues(alpha: 0.4),
             width: 1,
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 16, color: color),
+            if (loading)
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2, color: color),
+              )
+            else
+              Icon(icon, size: 16, color: color),
             const SizedBox(width: 4),
             Text(
               label,
@@ -576,11 +820,13 @@ class _HelpButton extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             Text(
-              used ? '(Hết)' : '($cost🪙)',
+              used
+                  ? '(Hết)'
+                  : (hasItem ? '(Còn $inventoryCount)' : '($cost🪙)'),
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: used ? FontWeight.normal : FontWeight.bold,
-                color: used ? Colors.grey : AppColors.accent,
+                color: color,
               ),
             ),
           ],

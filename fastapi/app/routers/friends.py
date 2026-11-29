@@ -46,9 +46,8 @@ def search_users(q: str = Query(min_length=2, max_length=64),
     return ok([_profile(account) for account in matches])
 
 
-@router.get("/profile/{uid}")
-def get_profile(uid: str, user: CurrentUser = Depends(get_current_user),
-                db: Session = Depends(get_db)):
+@router.get("/profile/{uid}", dependencies=[Depends(get_current_user)])
+def get_profile(uid: str, db: Session = Depends(get_db)):
     account = db.query(User).filter(User.uid == uid).first()
     if account is None:
         raise ApiError(404, "NOT_FOUND", "Không tìm thấy tài khoản này.")

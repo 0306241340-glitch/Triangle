@@ -1,7 +1,14 @@
 # do_vui_ai_thuong
 
 A new Flutter project.
+
+## Chạy backend local
+
+```powershell
+cd fastapi
+pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
 
 ## Lưu trữ và đăng nhập
 

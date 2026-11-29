@@ -10,7 +10,16 @@ Postgres; SQLite khong kiem tra FK nen smoke test cu khong bat duoc).
 Day cung la loi tiem an o /quiz/submit (HistoryDetail chen truoc QuizHistory)."""
 import uuid
 from datetime import datetime
-from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import declarative_base, relationship
 from .database import Base
 
@@ -124,6 +133,7 @@ class AttemptAnswer(Base):
     attempt_id = Column(String, ForeignKey("attempts.id"), nullable=False)
     question_id = Column(String, ForeignKey("questions.id"), nullable=False)
     correct_index = Column(Integer, nullable=False)  # vi tri dung SAU KHI xao
+    options = Column(JSON, default=list)  # 4 lua chon theo thu tu da xao
     level = Column(String, default="easy")
     attempt = relationship("Attempt", back_populates="answers")
     question = relationship("Question")
@@ -152,6 +162,7 @@ class HistoryDetail(Base):
     selected_index = Column(Integer, default=-1)
     correct_index = Column(Integer, default=-1)
     is_correct = Column(Boolean, default=False)
+    options = Column(JSON, default=list)  # 4 lua chon theo thu tu da xao
     level = Column(String, default="easy")
     history = relationship("QuizHistory", back_populates="details")
 
@@ -264,6 +275,7 @@ class MatchHistory(Base):
 class MatchQueue(Base):
     """3.2.14 — hang doi ghep doi thu ngau nhien theo diem."""
     __tablename__ = "match_queue"
+    __table_args__ = (UniqueConstraint("user_id", name="match_queue_user_key"),)
     id = Column(String, primary_key=True, default=lambda: uuid.uuid4().hex)
     user_id = Column(String, ForeignKey("users.uid"), nullable=False)
     score = Column(Integer, default=0)
