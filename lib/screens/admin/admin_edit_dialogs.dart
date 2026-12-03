@@ -12,6 +12,7 @@ String _slugifyId(String value) {
     'e': 'èéẹẻẽêềếệểễ',
     'i': 'ìíịỉĩ',
     'o': 'òóọỏõôồốộổỗơờớợởỡ',
+    'u': 'ùúụủũưừứựửữ',
     'y': 'ỳýỵỷỹ',
   };
   for (final entry in accentGroups.entries) {
@@ -105,15 +106,74 @@ Future<Map<String, dynamic>?> showQuizSetEditor(
   BuildContext context, {
   required List<Topic> topics,
   required Future<List<Question>> Function(String topicId) loadQuestions,
+  Future<Question> Function(Map<String, dynamic> body)? saveQuestion,
   QuizSet? quizSet,
+  String? initialTopicId,
 }) {
   return showDialog<Map<String, dynamic>>(
     context: context,
     builder: (_) => _QuizSetEditor(
       topics: topics,
       loadQuestions: loadQuestions,
+      saveQuestion: saveQuestion,
       quizSet: quizSet,
+      initialTopicId: initialTopicId,
     ),
+  );
+}
+
+Future<String?> showAttachQuizSetDialog(
+  BuildContext context, {
+  required String topicName,
+  required List<QuizSet> quizSets,
+}) {
+  if (quizSets.isEmpty) return Future.value(null);
+  return showDialog<String>(
+    context: context,
+    builder: (dialogContext) {
+      String? selectedSetId = quizSets.first.id;
+      return StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Gắn bộ đề'),
+          content: SizedBox(
+            width: 440,
+            child: DropdownButtonFormField<String>(
+              initialValue: selectedSetId,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: 'Bộ đề',
+                helperText: 'Gắn vào chủ đề $topicName',
+              ),
+              items: quizSets
+                  .map(
+                    (quizSet) => DropdownMenuItem(
+                      value: quizSet.id,
+                      child: Text(
+                        quizSet.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) => setState(() => selectedSetId = value),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: selectedSetId == null
+                  ? null
+                  : () => Navigator.pop(dialogContext, selectedSetId),
+              child: const Text('Gắn'),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }
 
@@ -497,10 +557,14 @@ class _QuestionEditorState extends State<_QuestionEditor> {
             : '',
       ),
     );
+    final topicIds = widget.topics.map((topic) => topic.id).toSet();
+    final preferredTopicId = question?.topicId ?? widget.initialTopicId;
     _topicId =
-        question?.topicId ??
-        widget.initialTopicId ??
-        (widget.topics.isEmpty ? null : widget.topics.first.id);
+        preferredTopicId != null &&
+            preferredTopicId.isNotEmpty &&
+            topicIds.contains(preferredTopicId)
+        ? preferredTopicId
+        : (widget.topics.isEmpty ? null : widget.topics.first.id);
     _level = question?.level ?? 'easy';
     _correctIndex = question != null && question.correctIndex >= 0
         ? question.correctIndex
@@ -636,12 +700,16 @@ class _QuizSetEditor extends StatefulWidget {
   const _QuizSetEditor({
     required this.topics,
     required this.loadQuestions,
+    this.saveQuestion,
     this.quizSet,
+    this.initialTopicId,
   });
 
   final List<Topic> topics;
   final Future<List<Question>> Function(String topicId) loadQuestions;
+  final Future<Question> Function(Map<String, dynamic> body)? saveQuestion;
   final QuizSet? quizSet;
+  final String? initialTopicId;
 
   @override
   State<_QuizSetEditor> createState() => _QuizSetEditorState();
@@ -673,8 +741,14 @@ class _QuizSetEditorState extends State<_QuizSetEditor> {
     _description = TextEditingController(text: set?.description ?? '');
     _duration = TextEditingController(text: '${set?.durationSec ?? 300}');
     _questionCount = TextEditingController(text: '${set?.questionCount ?? 10}');
+    final topicIds = widget.topics.map((topic) => topic.id).toSet();
+    final preferredTopicId = set?.topicId ?? widget.initialTopicId;
     _topicId =
-        set?.topicId ?? (widget.topics.isEmpty ? null : widget.topics.first.id);
+        preferredTopicId != null &&
+            preferredTopicId.isNotEmpty &&
+            topicIds.contains(preferredTopicId)
+        ? preferredTopicId
+        : (widget.topics.isEmpty ? null : widget.topics.first.id);
     _level = set?.level ?? 'mixed';
     _selectionMode = set?.selectionMode ?? 'random';
     _selectedQuestions = {...?set?.questionIds};
@@ -871,14 +945,41 @@ class _QuizSetEditorState extends State<_QuizSetEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: _loadingQuestions ? null : _chooseQuestions,
-            icon: const Icon(Icons.checklist),
-            label: Text('Chọn câu hỏi (${_selectedQuestions.length})'),
+        InkWell(
+          onTap: _loadingQuestions ? null : _chooseQuestions,
+          borderRadius: BorderRadius.circular(4),
+          child: InputDecorator(
+            decoration: InputDecoration(
+              labelText: 'Ngân hàng câu hỏi',
+              helperText: _selectedQuestions.isEmpty
+                  ? 'Nhấn để xem và tick câu hỏi'
+                  : 'Đã tick ${_selectedQuestions.length} câu',
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _selectedQuestions.isEmpty
+                        ? 'Chọn câu hỏi thủ công'
+                        : '${_selectedQuestions.length} câu đã chọn',
+                  ),
+                ),
+                const Icon(Icons.arrow_drop_down),
+              ],
+            ),
           ),
         ),
+        if (widget.saveQuestion != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _topicId == null || _loadingQuestions
+                  ? null
+                  : _createQuestion,
+              icon: const Icon(Icons.add_circle_outline),
+              label: const Text('Thêm câu hỏi mới'),
+            ),
+          ),
         if (_loadingQuestions)
           const LinearProgressIndicator()
         else if (_questionError != null)
@@ -906,6 +1007,32 @@ class _QuizSetEditorState extends State<_QuizSetEditor> {
         _selectedQuestions = selected;
         _questionCount.text = '${selected.length}';
       });
+    }
+  }
+
+  Future<void> _createQuestion() async {
+    final topicId = _topicId;
+    if (topicId == null || widget.saveQuestion == null) return;
+
+    final body = await showQuestionEditor(
+      context,
+      topics: widget.topics,
+      initialTopicId: topicId,
+    );
+    if (body == null) return;
+
+    try {
+      final saved = await widget.saveQuestion!(body);
+      if (!mounted) return;
+      await _fetchQuestions(topicId);
+      if (!mounted || topicId != _topicId) return;
+      setState(() {
+        _selectedQuestions.add(saved.id);
+        _questionCount.text = '${_selectedQuestions.length}';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _questionError = error.toString());
     }
   }
 

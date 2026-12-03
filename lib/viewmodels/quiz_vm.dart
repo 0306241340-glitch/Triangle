@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 
 import '../core/api_client.dart';
 import '../models/question_model.dart';
-import '../services/auth_service.dart';
 
 class QuizPlayViewModel extends ChangeNotifier {
   QuizPlayViewModel({ApiClient? api}) : _api = api ?? ApiClient();

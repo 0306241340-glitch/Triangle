@@ -258,6 +258,9 @@ def _topic_dict(row: Topic, db: Session):
         "questionCount": db.query(Question).filter(
             Question.topic_id == row.id
         ).count(),
+        "quizSetCount": db.query(QuizSet).filter(
+            QuizSet.topic_id == row.id
+        ).count(),
     }
 
 
@@ -595,6 +598,30 @@ def create_quiz_set(body: AdminQuizSetIn,
     db.flush()
     _save_quiz_set_links(db, row.id, question_ids)
     db.commit()
+    return ok(_quiz_set_dict(row, question_ids))
+
+
+@router.put("/topics/{topic_id}/quiz-sets/{set_id}")
+def attach_quiz_set(topic_id: str, set_id: str,
+                    user: CurrentUser = Depends(require_admin),
+                    db: Session = Depends(get_db)):
+    topic = db.query(Topic).filter(Topic.id == topic_id).first()
+    if topic is None:
+        raise ApiError(404, "NOT_FOUND", "Không tìm thấy chủ đề.")
+    row = db.query(QuizSet).filter(QuizSet.id == set_id).first()
+    if row is None:
+        raise ApiError(404, "NOT_FOUND", "Không tìm thấy bộ đề.")
+
+    row.topic_id = topic_id
+    row.is_active = True
+    db.commit()
+    question_ids = [
+        link.question_id
+        for link in db.query(QuizSetQuestion)
+        .filter(QuizSetQuestion.quiz_set_id == row.id)
+        .order_by(QuizSetQuestion.position)
+        .all()
+    ]
     return ok(_quiz_set_dict(row, question_ids))
 
 

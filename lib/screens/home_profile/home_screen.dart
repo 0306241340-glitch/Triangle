@@ -413,6 +413,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                       height: 1.35,
                                     ),
                                   ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    '${topic.quizSetCount} bộ đề',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF2563EB),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
