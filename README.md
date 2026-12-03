@@ -1,17 +1,26 @@
 # do_vui_ai_thuong
 
-A new Flutter project.
+Ứng dụng ôn luyện trắc nghiệm Flutter, sử dụng FastAPI và PostgreSQL làm nguồn dữ liệu.
 
-## Getting Started
+## Chạy ứng dụng
 
-This project is a starting point for a Flutter application.
+```powershell
+cd fastapi
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
 
-A few resources to get you started if this is your first Flutter project:
+Sau đó chạy Flutter:
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```powershell
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+FastAPI trong `fastapi/` là backend duy nhất. PostgreSQL lưu tài khoản, câu hỏi,
+điểm, vật phẩm và PvP; Firebase Auth xác thực người dùng; Firestore chỉ phát
+trạng thái PvP realtime.
+
+Xem [fastapi/README.md](./fastapi/README.md) để cấu hình cơ sở dữ liệu, Firebase
+và triển khai.
