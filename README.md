@@ -1,38 +1,26 @@
 # do_vui_ai_thuong
 
-A new Flutter project.
+Ứng dụng ôn luyện trắc nghiệm Flutter, sử dụng FastAPI và PostgreSQL làm nguồn dữ liệu.
 
-## Chạy backend local
+## Chạy ứng dụng
 
 ```powershell
 cd fastapi
+python -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-## Lưu trữ và đăng nhập
+Sau đó chạy Flutter:
 
-Backend duy nhất là Python/FastAPI trong `fastapi/`; PostgreSQL lưu hồ sơ,
-câu hỏi, kết quả, bạn bè, yêu thích, vật phẩm và số dư. Firebase Auth tiếp tục
-xác thực tài khoản, Firestore chỉ phát trạng thái PvP realtime. Cấu hình
-`API_BASE_URL` cho Flutter và `DATABASE_URL` PostgreSQL; xem
-[fastapi/README.md](./fastapi/README.md) để chạy và deploy.
+```powershell
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
+```
 
-## Cửa hàng
+FastAPI trong `fastapi/` là backend duy nhất. PostgreSQL lưu tài khoản, câu hỏi,
+điểm, vật phẩm và PvP; Firebase Auth xác thực người dùng; Firestore chỉ phát
+trạng thái PvP realtime.
 
-Cửa hàng và túi đồ chỉ hiển thị dữ liệu từ PostgreSQL. Khi API không sẵn sàng,
-ứng dụng báo lỗi thay vì hiển thị dữ liệu mẫu hoặc giả lập giao dịch.
-
-## Getting Started
-
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Xem [fastapi/README.md](./fastapi/README.md) để cấu hình cơ sở dữ liệu, Firebase
+và triển khai.

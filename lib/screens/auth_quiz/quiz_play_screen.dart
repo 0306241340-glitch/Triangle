@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_theme.dart';
 import '../../models/question_model.dart';
 import '../../models/quiz_set_model.dart';
-import '../../viewmodels/auth_quiz_vm.dart';
+import '../../viewmodels/quiz_vm.dart';
 import 'quiz_review_screen.dart';
 
 typedef _SubmitQuestionReport = Future<String?> Function(

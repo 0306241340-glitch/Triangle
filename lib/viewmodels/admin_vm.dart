@@ -11,7 +11,8 @@ import '../models/user_model.dart';
 import '../services/admin_service.dart';
 
 class AdminViewModel extends ChangeNotifier {
-  AdminViewModel({AdminService? service}) : _service = service ?? AdminService();
+  AdminViewModel({AdminService? service})
+    : _service = service ?? AdminService();
 
   final AdminService _service;
 
@@ -145,9 +146,7 @@ class AdminViewModel extends ChangeNotifier {
     questionErrors.remove(quizSet.id);
     notifyListeners();
     try {
-      questionsByQuizSet[quizSet.id] = await _service.loadQuestions(
-        quizSet.id,
-      );
+      questionsByQuizSet[quizSet.id] = await _service.loadQuestions(quizSet.id);
     } on ApiException catch (error) {
       questionErrors[quizSet.id] = _adminError(error);
     } catch (_) {
@@ -173,6 +172,14 @@ class AdminViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> attachQuizSet(String topicId, String quizSetId) async {
+    final saved = await _service.attachQuizSet(topicId, quizSetId);
+    _replaceOrAdd(quizSets, quizSetId, saved, (row) => row.id);
+    questionsByQuizSet.remove(quizSetId);
+    await loadQuizSets();
+    await loadTopics();
+  }
+
   Future<Topic> saveTopic(String? id, Map<String, dynamic> body) async {
     final saved = await _service.saveTopic(id, body);
     _replaceOrAdd(topics, id, saved, (row) => row.id);
@@ -186,10 +193,7 @@ class AdminViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<Question> saveQuestion(
-    String? id,
-    Map<String, dynamic> body,
-  ) async {
+  Future<Question> saveQuestion(String? id, Map<String, dynamic> body) async {
     final saved = await _service.saveQuestion(id, body);
     _replaceOrAdd(questionBank, id, saved, (row) => row.id);
     questionsByQuizSet.clear();

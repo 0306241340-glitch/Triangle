@@ -1,5 +1,7 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/api_client.dart';
 import '../../core/app_theme.dart';
 import '../../models/quiz_set_model.dart';
 import '../../models/topic_model.dart';
@@ -23,12 +25,117 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late final HomeViewModel _vm;
+  final Set<String> _favoriteTopicIds = {};
+  final Set<String> _favoriteLoadingTopicIds = {};
+  bool _isLoadingFavoriteStatuses = true;
 
   @override
   void initState() {
     super.initState();
     _vm = widget.vm ?? HomeViewModel();
-    _vm.load();
+    _loadHomeData();
+  }
+
+  Future<void> _loadHomeData() async {
+    await _vm.load();
+    await _loadFavoriteTopicStatuses();
+  }
+
+  Future<void> _attachToken() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw StateError('Bạn cần đăng nhập.');
+    final token = await user.getIdToken();
+    if (token == null || token.isEmpty) {
+      throw StateError('Phiên đăng nhập hết hạn.');
+    }
+    ApiClient().setToken(token);
+  }
+
+  Future<void> _loadFavoriteTopicStatuses() async {
+    if (_vm.topics.isEmpty) {
+      if (mounted) setState(() => _isLoadingFavoriteStatuses = false);
+      return;
+    }
+    if (mounted) setState(() => _isLoadingFavoriteStatuses = true);
+    try {
+      await _attachToken();
+      final statuses = await Future.wait(
+        _vm.topics.map(
+          (topic) => ApiClient().get(
+            '/favorites/status',
+            query: {'targetId': topic.id, 'targetType': 'topic'},
+          ),
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _favoriteTopicIds
+          ..clear()
+          ..addAll([
+            for (var index = 0; index < _vm.topics.length; index++)
+              if ((statuses[index] as Map<String, dynamic>)['isFavorite'] ==
+                  true)
+                _vm.topics[index].id,
+          ]);
+        _isLoadingFavoriteStatuses = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isLoadingFavoriteStatuses = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Không thể tải trạng thái yêu thích: $error')),
+      );
+    }
+  }
+
+  Future<void> _toggleTopicFavorite(Topic topic) async {
+    if (_isLoadingFavoriteStatuses ||
+        _favoriteLoadingTopicIds.contains(topic.id)) {
+      return;
+    }
+    final wasFavorite = _favoriteTopicIds.contains(topic.id);
+    setState(() => _favoriteLoadingTopicIds.add(topic.id));
+    try {
+      await _attachToken();
+      if (wasFavorite) {
+        await ApiClient().delete(
+          '/favorites',
+          query: {'targetId': topic.id, 'targetType': 'topic'},
+        );
+      } else {
+        await ApiClient().post('/favorites', {
+          'targetId': topic.id,
+          'targetType': 'topic',
+        });
+      }
+      if (!mounted) return;
+      setState(() {
+        if (wasFavorite) {
+          _favoriteTopicIds.remove(topic.id);
+        } else {
+          _favoriteTopicIds.add(topic.id);
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            wasFavorite
+                ? 'Đã bỏ chủ đề khỏi danh sách yêu thích.'
+                : 'Đã lưu chủ đề vào danh sách yêu thích.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể cập nhật yêu thích: $error')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _favoriteLoadingTopicIds.remove(topic.id));
+      }
+    }
   }
 
   @override
@@ -159,7 +266,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 12),
                         FilledButton(
-                          onPressed: _vm.load,
+                          onPressed: _loadHomeData,
                           child: const Text('Thử lại'),
                         ),
                       ],
@@ -259,6 +366,43 @@ class _HomeScreenState extends State<HomeScreen> {
                                           ),
                                         ),
                                       ),
+                                      IconButton(
+                                        tooltip:
+                                            _favoriteTopicIds.contains(topic.id)
+                                            ? 'Bỏ yêu thích'
+                                            : 'Thêm vào yêu thích',
+                                        onPressed:
+                                            _isLoadingFavoriteStatuses ||
+                                                _favoriteLoadingTopicIds
+                                                    .contains(topic.id)
+                                            ? null
+                                            : () => _toggleTopicFavorite(topic),
+                                        icon:
+                                            _favoriteLoadingTopicIds.contains(
+                                              topic.id,
+                                            )
+                                            ? const SizedBox(
+                                                width: 20,
+                                                height: 20,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                    ),
+                                              )
+                                            : Icon(
+                                                _favoriteTopicIds.contains(
+                                                      topic.id,
+                                                    )
+                                                    ? Icons.favorite
+                                                    : Icons.favorite_border,
+                                                color:
+                                                    _favoriteTopicIds.contains(
+                                                      topic.id,
+                                                    )
+                                                    ? const Color(0xFFEF4444)
+                                                    : const Color(0xFF64748B),
+                                              ),
+                                      ),
                                     ],
                                   ),
                                   Text(
@@ -267,6 +411,15 @@ class _HomeScreenState extends State<HomeScreen> {
                                       fontSize: 12.5,
                                       color: Color(0xFF64748B),
                                       height: 1.35,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    '${topic.quizSetCount} bộ đề',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFF2563EB),
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ],

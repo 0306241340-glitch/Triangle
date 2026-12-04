@@ -247,10 +247,11 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
-          '${topic.description}\n${topic.questionCount} câu hỏi • ${topic.isActive ? 'Đang hiển thị' : 'Đã ẩn'}',
+          '${topic.description}\n${topic.questionCount} câu hỏi • ${topic.quizSetCount} bộ đề • ${topic.isActive ? 'Đang hiển thị' : 'Đã ẩn'}',
         ),
         isThreeLine: true,
         trailing: _popupMenu([
+          _menuAction('attach_set', 'Gắn bộ đề'),
           _menuAction('edit', 'Sửa'),
           _menuAction('toggle', topic.isActive ? 'Ẩn chủ đề' : 'Hiện chủ đề'),
           _menuAction('delete', 'Xóa'),
@@ -704,7 +705,7 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
         false;
   }
 
-  Future<void> _editQuizSet([QuizSet? existing]) async {
+  Future<void> _editQuizSet([QuizSet? existing, String? initialTopicId]) async {
     if (_vm.topics.isEmpty) await _vm.loadTopics();
     if (!mounted) return;
     if (_vm.topics.isEmpty) {
@@ -715,7 +716,9 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
       context,
       topics: _vm.topics,
       loadQuestions: _vm.questionsForTopic,
+      saveQuestion: (questionBody) => _vm.saveQuestion(null, questionBody),
       quizSet: existing,
+      initialTopicId: initialTopicId,
     );
     if (body == null) return;
     await _runMutation(
@@ -767,6 +770,25 @@ class _AdminStatsScreenState extends State<AdminStatsScreen>
   }
 
   Future<void> _topicAction(Topic topic, String action) async {
+    if (action == 'attach_set') {
+      if (_vm.quizSets.isEmpty) await _vm.loadQuizSets();
+      if (!mounted) return;
+      if (_vm.quizSets.isEmpty) {
+        _showMessage('Chưa có bộ đề để gắn.');
+        return;
+      }
+      final setId = await showAttachQuizSetDialog(
+        context,
+        topicName: topic.name,
+        quizSets: _vm.quizSets,
+      );
+      if (setId == null) return;
+      await _runMutation(
+        () => _vm.attachQuizSet(topic.id, setId),
+        successMessage: 'Đã gắn bộ đề vào chủ đề.',
+      );
+      return;
+    }
     if (action == 'edit') return _editTopic(topic);
     if (action == 'toggle') {
       return _runMutation(() async {

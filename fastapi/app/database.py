@@ -3,12 +3,13 @@ Supabase: lay chuoi Transaction pooler (cong 6543, co ?pgbouncer=true), KHONG la
 Direct connection — Direct dung IPv6, mot so moi truong IPv4 khong noi duoc.
 Pooler chay che do transaction nen SQLAlchemy phai dung NullPool (khong giu ket noi)."""
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-# Load fastapi/.env when DATABASE_URL is not supplied by the process environment.
-load_dotenv()
+# Load the backend .env regardless of the directory used to start Uvicorn.
+load_dotenv(dotenv_path=Path(__file__).resolve().parents[1] / ".env")
 DATABASE_URL = os.environ.get("DATABASE_URL", "sqlite:///./quiz.db")
 # Dung psycopg3 (goi psycopg): psycopg2-binary khong co wheel cho Python 3.14
 # nen pip phai build tu source va doi pg_config.

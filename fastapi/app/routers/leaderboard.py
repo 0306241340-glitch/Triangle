@@ -104,10 +104,9 @@ def leaderboard(scope: str = Query(default="all"), topicId: str = Query(default=
     field = "score" if scope == "friends" else FIELDS[scope]
 
     def _user_score(u: User) -> int:
-        if scope in ("week", "month") and u.uid in totals:
-            return totals[u.uid]["score"]
-        if scope == "month":
-            return u.monthly_score or u.weekly_score or u.score or 0
+        # Tuần/Tháng: chỉ tính điểm các lượt chơi trong khoảng thời gian đó.
+        if scope in ("week", "month"):
+            return totals.get(u.uid, {}).get("score", 0)
         return getattr(u, field) or 0
 
     users.sort(key=lambda u: (-_user_score(u), str(u.updated_at or "")))

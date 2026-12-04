@@ -4,6 +4,7 @@ class Topic {
   final String description;
   final String icon; // emoji hiển thị, vd: 📐
   final int questionCount;
+  final int quizSetCount;
   final String imageUrl;
   final bool isActive;
 
@@ -13,6 +14,7 @@ class Topic {
     required this.description,
     required this.icon,
     required this.questionCount,
+    this.quizSetCount = 0,
     this.imageUrl = '',
     this.isActive = true,
   });
@@ -24,6 +26,7 @@ class Topic {
       description: json['description'] as String? ?? '',
       icon: json['icon'] as String? ?? '📚',
       questionCount: (json['questionCount'] as num?)?.toInt() ?? 0,
+      quizSetCount: (json['quizSetCount'] as num?)?.toInt() ?? 0,
       imageUrl: (json['imageUrl'] ?? json['image_url']) as String? ?? '',
       isActive: json['isActive'] as bool? ?? true,
     );
@@ -35,6 +38,7 @@ class Topic {
     'description': description,
     'icon': icon,
     'questionCount': questionCount,
+    'quizSetCount': quizSetCount,
     'imageUrl': imageUrl,
     'isActive': isActive,
   };

@@ -34,8 +34,15 @@ class AdminService {
     return QuizSet.fromJson(data as Map<String, dynamic>);
   }
 
-  Future<void> deleteQuizSet(String id) =>
-      _apiDelete('/admin/quiz-sets/$id');
+  Future<void> deleteQuizSet(String id) => _apiDelete('/admin/quiz-sets/$id');
+
+  Future<QuizSet> attachQuizSet(String topicId, String quizSetId) async {
+    final data = await _apiPut(
+      '/admin/topics/$topicId/quiz-sets/$quizSetId',
+      const {},
+    );
+    return QuizSet.fromJson(data as Map<String, dynamic>);
+  }
 
   Future<List<Question>> loadQuestions(String quizSetId) async {
     final data = await _get('/admin/quiz-sets/$quizSetId/questions');
@@ -75,10 +82,7 @@ class AdminService {
     return Question.fromJson(data as Map<String, dynamic>);
   }
 
-  Future<Question> saveQuestion(
-    String? id,
-    Map<String, dynamic> body,
-  ) async {
+  Future<Question> saveQuestion(String? id, Map<String, dynamic> body) async {
     final data = id == null
         ? await _apiPost('/admin/questions', body)
         : await _apiPut('/admin/questions/$id', body);
@@ -129,10 +133,7 @@ class AdminService {
     await _apiPut('/admin/reports/$id/status', {'status': status});
   }
 
-  Future<dynamic> _get(
-    String path, {
-    Map<String, String>? query,
-  }) async {
+  Future<dynamic> _get(String path, {Map<String, String>? query}) async {
     await _attachToken();
     return _api.get(path, query: query);
   }
@@ -172,9 +173,6 @@ class AdminService {
     if (data is! List) {
       throw const FormatException('Dữ liệu danh sách quản trị không hợp lệ.');
     }
-    return data
-        .whereType<Map<String, dynamic>>()
-        .map(fromJson)
-        .toList();
+    return data.whereType<Map<String, dynamic>>().map(fromJson).toList();
   }
 }
